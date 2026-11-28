@@ -63,6 +63,17 @@
                 {
                     "name": "",
                     "id": "7b4460cc-4dba-46cb-9294-251572885b3b",
+                    "path": "<Keyboard>/e",
+                    "interactions": "",
+                    "processors": "",
+                    "groups": "",
+                    "action": "Interact",
+                    "isComposite": false,
+                    "isPartOfComposite": false
+                },
+                {
+                    "name": "",
+                    "id": "11c037fc-b977-4241-abc3-a3b138c2da49",
                     "path": "",
                     "interactions": "",
                     "processors": "",
