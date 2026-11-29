@@ -23,6 +23,11 @@ public class GestorEnemigos : MonoBehaviour
     public float distanciaParada = 1.1f;
     public float velocidadGiro = 8f;
 
+    [Header("Patrulla (cuando no te ha detectado)")]
+    public float velocidadPatrulla = 1.5f;
+    public float radioPatrullaMin = 2f;       // Radio mínimo del círculo
+    public float radioPatrullaMax = 5f;       // Radio máximo del círculo
+
     [Header("Contacto")]
     public bool reiniciarAlTocar = true;
     public float distanciaContacto = 1.3f;
@@ -36,6 +41,13 @@ public class GestorEnemigos : MonoBehaviour
     {
         public GameObject cuerpo;
         public GameObject resaltado;
+
+        // Patrulla en círculos
+        public bool persiguiendo;
+        public Vector3 centro;
+        public float radio;
+        public float angulo;
+        public float sentido;
     }
 
     private readonly List<Enemigo> enemigos = new List<Enemigo>();
@@ -157,7 +169,11 @@ public class GestorEnemigos : MonoBehaviour
 
         resaltado.SetActive(false);
 
-        enemigos.Add(new Enemigo { cuerpo = cuerpo, resaltado = resaltado });
+        cuerpo.transform.rotation = Quaternion.Euler(0f, Random.Range(0f, 360f), 0f);
+
+        Enemigo nuevoEnemigo = new Enemigo { cuerpo = cuerpo, resaltado = resaltado };
+        IniciarPatrulla(nuevoEnemigo);
+        enemigos.Add(nuevoEnemigo);
     }
 
     // ---------- ELIMINAR (lo llama el proyectil) ----------
@@ -192,7 +208,19 @@ public class GestorEnemigos : MonoBehaviour
                 return;
             }
 
-            if (distancia > distanciaDeteccion) continue;
+            // Fuera del alcance: da vueltas en círculo
+            if (distancia > distanciaDeteccion)
+            {
+                if (e.persiguiendo)
+                {
+                    e.persiguiendo = false;
+                    IniciarPatrulla(e);
+                }
+                Patrullar(e);
+                continue;
+            }
+
+            e.persiguiendo = true;
 
             if (direccion.sqrMagnitude > 0.001f)
             {
@@ -203,6 +231,43 @@ public class GestorEnemigos : MonoBehaviour
             if (distancia > distanciaParada)
                 t.position += direccion.normalized * velocidad * Time.deltaTime;
         }
+    }
+
+    // ---------- PATRULLA ----------
+
+    // Crea un círculo que pasa justo por donde está el enemigo, siguiendo hacia donde mira
+    void IniciarPatrulla(Enemigo e)
+    {
+        Transform t = e.cuerpo.transform;
+
+        if (e.radio <= 0f)
+        {
+            e.radio = Random.Range(radioPatrullaMin, radioPatrullaMax);
+            e.sentido = Random.value < 0.5f ? -1f : 1f;
+        }
+
+        Vector3 f = t.forward;
+        f.y = 0f;
+        if (f.sqrMagnitude < 0.001f) f = Vector3.forward;
+        f.Normalize();
+
+        e.angulo = Mathf.Atan2(-e.sentido * f.x, e.sentido * f.z);
+        e.centro = t.position - new Vector3(Mathf.Cos(e.angulo), 0f, Mathf.Sin(e.angulo)) * e.radio;
+    }
+
+    void Patrullar(Enemigo e)
+    {
+        Transform t = e.cuerpo.transform;
+
+        e.angulo += e.sentido * (velocidadPatrulla / e.radio) * Time.deltaTime;
+
+        Vector3 destino = e.centro + new Vector3(Mathf.Cos(e.angulo), 0f, Mathf.Sin(e.angulo)) * e.radio;
+        destino.y = t.position.y;
+
+        Vector3 tangente = new Vector3(-Mathf.Sin(e.angulo), 0f, Mathf.Cos(e.angulo)) * e.sentido;
+
+        t.position = destino;
+        t.rotation = Quaternion.Slerp(t.rotation, Quaternion.LookRotation(tangente), velocidadGiro * Time.deltaTime);
     }
 
     // ---------- APUNTADO ----------

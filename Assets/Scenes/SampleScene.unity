@@ -14258,7 +14258,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: f078e9061b3e85b4bb396b2613755d50, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::ScriptSalto
-  fuerzaSalto: 7
+  fuerzaSalto: 2
   fuerzaSaltoPared: 7
   impulsoPared: 6
   permitirSaltoPared: 1
