@@ -13278,6 +13278,11 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 66c8c1c2cfede7942af6ec297c27dc77, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+--- !u!4 &667797285 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: -8679921383154817045, guid: 18b6cd37d98692b4b9e2367037b1f60a, type: 3}
+  m_PrefabInstance: {fileID: 2088004313}
+  m_PrefabAsset: {fileID: 0}
 --- !u!1 &679813095
 GameObject:
   m_ObjectHideFlags: 0
@@ -14176,6 +14181,8 @@ GameObject:
   - component: {fileID: 696343444}
   - component: {fileID: 696343445}
   - component: {fileID: 696343446}
+  - component: {fileID: 696343447}
+  - component: {fileID: 696343448}
   m_Layer: 0
   m_Name: Capsule
   m_TagString: Untagged
@@ -14198,8 +14205,11 @@ MonoBehaviour:
   cam: {fileID: 330585545}
   enemigoPrefab: {fileID: 4127960938634840145, guid: 8a1fa252221b89b3f849def41bcc848e, type: 3}
   cantidad: 2
-  radioMaximo: 20
+  carretera: {fileID: 0}
+  ejeCarretera: {x: 1, y: 0, z: 0}
+  anchoCarretera: 6
   distanciaMinimaJugador: 8
+  distanciaMaximaEje: 80
   velocidad: 1
   distanciaDeteccion: 15
   distanciaParada: 1.1
@@ -14251,8 +14261,13 @@ MonoBehaviour:
   fuerzaSalto: 7
   fuerzaSaltoPared: 7
   impulsoPared: 6
-  suelo: {fileID: 0}
-  pared: {fileID: 0}
+  permitirSaltoPared: 1
+  capasValidas:
+    serializedVersion: 2
+    m_Bits: 4294967295
+  radioSuelo: 0.25
+  distanciaPared: 0.3
+  depurar: 0
 --- !u!114 &696343439
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -14363,11 +14378,12 @@ Transform:
   m_GameObject: {fileID: 696343434}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 1.07, y: 3.39, z: 8.91837}
+  m_LocalPosition: {x: 1.07, y: 3.39, z: -3.79}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
   - {fileID: 1252684097}
+  - {fileID: 667797285}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!64 &696343444
@@ -14399,7 +14415,7 @@ MonoBehaviour:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 696343434}
-  m_Enabled: 0
+  m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 11f1775ac44d6fe46baf7aee189bd0ce, type: 3}
   m_Name: 
@@ -14407,8 +14423,11 @@ MonoBehaviour:
   cam: {fileID: 330585545}
   enemigoPrefab: {fileID: 6496078053824878311, guid: 071300cc037aa9afebff537111d6e3b6, type: 3}
   cantidad: 2
-  radioMaximo: 20
+  carretera: {fileID: 0}
+  ejeCarretera: {x: 1, y: 0, z: 0}
+  anchoCarretera: 6
   distanciaMinimaJugador: 8
+  distanciaMaximaEje: 80
   velocidad: 1
   distanciaDeteccion: 15
   distanciaParada: 1.1
@@ -14425,7 +14444,7 @@ MonoBehaviour:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 696343434}
-  m_Enabled: 0
+  m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: f078e9061b3e85b4bb396b2613755d50, type: 3}
   m_Name: 
@@ -14433,8 +14452,55 @@ MonoBehaviour:
   fuerzaSalto: 7
   fuerzaSaltoPared: 7
   impulsoPared: 6
-  suelo: {fileID: 0}
-  pared: {fileID: 0}
+  permitirSaltoPared: 1
+  capasValidas:
+    serializedVersion: 2
+    m_Bits: 4294967295
+  radioSuelo: 0.25
+  distanciaPared: 0.3
+  depurar: 0
+--- !u!114 &696343447
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 696343434}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 11f1775ac44d6fe46baf7aee189bd0ce, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::GestorEnemigos
+  cam: {fileID: 330585545}
+  enemigoPrefab: {fileID: 4127960938634840145, guid: 8a1fa252221b89b3f849def41bcc848e, type: 3}
+  cantidad: 12
+  carretera: {fileID: 0}
+  ejeCarretera: {x: 1, y: 0, z: 0}
+  anchoCarretera: 6
+  distanciaMinimaJugador: 8
+  distanciaMaximaEje: 80
+  velocidad: 1
+  distanciaDeteccion: 15
+  distanciaParada: 1.1
+  velocidadGiro: 8
+  reiniciarAlTocar: 1
+  distanciaContacto: 1.3
+  distanciaApuntado: 40
+  colorResaltado: {r: 1, g: 0, b: 0, a: 0.4}
+  escalaResaltado: 1.1
+--- !u!114 &696343448
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 696343434}
+  m_Enabled: 0
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 8414bffce60643e4c947927491c0330b, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Agacharse
+  alturaAgachado: 0.4
 --- !u!1 &699160928
 GameObject:
   m_ObjectHideFlags: 0
@@ -24041,6 +24107,7 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 1252684097}
+  - component: {fileID: 1252684098}
   m_Layer: 0
   m_Name: "Arma\xE7"
   m_TagString: Untagged
@@ -24057,12 +24124,34 @@ Transform:
   m_GameObject: {fileID: 1252684096}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 1.15, y: 0.24, z: 0.77}
+  m_LocalPosition: {x: 1.15, y: -0.66, z: 1.85}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 696343443}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &1252684098
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1252684096}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 5c5004d2df5e649bf8c3bac3c572c1ab, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::ArmaEnergia
+  cam: {fileID: 330585545}
+  puntoDisparo: {fileID: 0}
+  posicion: {x: 0.3, y: -0.3, z: 0.6}
+  rotacion: {x: 0, y: 0, z: 0}
+  escala: 1
+  cadencia: 0.15
+  velocidadProyectil: 60
+  alcance: 100
+  colorEnergia: {r: 0.2, g: 0.9, b: 1, a: 1}
+  proyectilPrefab: {fileID: 0}
 --- !u!1 &1263905594
 GameObject:
   m_ObjectHideFlags: 0
@@ -39615,6 +39704,63 @@ MeshCollider:
   m_Convex: 0
   m_CookingOptions: 30
   m_Mesh: {fileID: -462981019419857548, guid: fac25352ec8ea32478d961f39f74af2d, type: 3}
+--- !u!1001 &2088004313
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 696343443}
+    m_Modifications:
+    - target: {fileID: -8679921383154817045, guid: 18b6cd37d98692b4b9e2367037b1f60a, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: 0.4881699
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 18b6cd37d98692b4b9e2367037b1f60a, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: -1.1232803
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 18b6cd37d98692b4b9e2367037b1f60a, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 1.1881695
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 18b6cd37d98692b4b9e2367037b1f60a, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 18b6cd37d98692b4b9e2367037b1f60a, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: -0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 18b6cd37d98692b4b9e2367037b1f60a, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: -0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 18b6cd37d98692b4b9e2367037b1f60a, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: -0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 18b6cd37d98692b4b9e2367037b1f60a, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 18b6cd37d98692b4b9e2367037b1f60a, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 18b6cd37d98692b4b9e2367037b1f60a, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 919132149155446097, guid: 18b6cd37d98692b4b9e2367037b1f60a, type: 3}
+      propertyPath: m_Name
+      value: Assault Rifle
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents: []
+  m_SourcePrefab: {fileID: 100100000, guid: 18b6cd37d98692b4b9e2367037b1f60a, type: 3}
 --- !u!43 &2091203088
 Mesh:
   m_ObjectHideFlags: 0

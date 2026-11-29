@@ -1,88 +1,101 @@
-
 using UnityEngine;
 using UnityEngine.InputSystem;
 
+// Ponlo en el mismo objeto que tiene el Capsule Collider (tu Capsule/jugador).
 public class ScriptSalto : MonoBehaviour
 {
     public float fuerzaSalto = 7f;
     public float fuerzaSaltoPared = 7f;
     public float impulsoPared = 6f;
+    public bool permitirSaltoPared = true;
 
-    public GameObject suelo;
-    public GameObject pared;
+    [Header("Detección")]
+    public LayerMask capasValidas = ~0;   // Qué capas cuentan como suelo/pared
+    public float radioSuelo = 0.25f;      // Tamaño de la zona que mira bajo los pies
+    public float distanciaPared = 0.3f;   // A qué distancia del cuerpo detecta paredes
+    public bool depurar = false;          // Actívalo para ver mensajes en la Console
 
-    private Rigidbody rb;
-    private bool enSuelo;
-    private bool enPared;
-    private Vector3 normalPared;
+    Rigidbody rb;
+    Collider col;
+    bool enSuelo;
+    bool enPared;
+    Vector3 normalPared;
 
     void Start()
     {
+        col = GetComponent<Collider>();
         rb = GetComponent<Rigidbody>();
+
+        if (rb == null)
+        {
+            rb = gameObject.AddComponent<Rigidbody>();
+            rb.constraints = RigidbodyConstraints.FreezeRotation;
+            Debug.LogWarning("ScriptSalto: el objeto no tenía Rigidbody, se ha añadido uno automáticamente.");
+        }
     }
 
     void Update()
     {
-        if (Keyboard.current == null || rb == null)
+        if (Keyboard.current == null || rb == null) return;
+        if (!Keyboard.current.spaceKey.wasPressedThisFrame) return;
+
+        ComprobarContactos();
+
+        if (depurar) Debug.Log("Salto -> suelo: " + enSuelo + " | pared: " + enPared);
+
+        if (enSuelo)
+        {
+            Vector3 v = rb.linearVelocity;
+            v.y = 0f;
+            rb.linearVelocity = v;
+
+            rb.AddForce(Vector3.up * fuerzaSalto, ForceMode.Impulse);
+        }
+        else if (enPared && permitirSaltoPared)
+        {
+            rb.linearVelocity = Vector3.zero;
+
+            rb.AddForce(
+                Vector3.up * fuerzaSaltoPared + normalPared * impulsoPared,
+                ForceMode.Impulse);
+        }
+    }
+
+    // Mira directamente con física qué hay bajo los pies y alrededor del cuerpo
+    void ComprobarContactos()
+    {
+        enSuelo = false;
+        enPared = false;
+
+        Bounds b = col != null ? col.bounds : new Bounds(transform.position, Vector3.one);
+
+        // Suelo: cualquier collider (que no sea el propio jugador) bajo los pies
+        Vector3 pies = new Vector3(b.center.x, b.min.y, b.center.z);
+        Collider[] bajo = Physics.OverlapSphere(pies, radioSuelo, capasValidas, QueryTriggerInteraction.Ignore);
+        foreach (Collider c in bajo)
+        {
+            if (c.transform.IsChildOf(transform)) continue;
+            enSuelo = true;
             return;
-
-        if (Keyboard.current.spaceKey.wasPressedThisFrame)
-        {
-            if (enSuelo)
-            {
-                Vector3 velocidad = rb.linearVelocity;
-                velocidad.y = 0f;
-                rb.linearVelocity = velocidad;
-
-                rb.AddForce(
-                    Vector3.up * fuerzaSalto,
-                    ForceMode.Impulse
-                );
-
-                enSuelo = false;
-            }
-            else if (enPared)
-            {
-                rb.linearVelocity = Vector3.zero;
-
-                rb.AddForce(
-                    Vector3.up * fuerzaSaltoPared +
-                    normalPared * impulsoPared,
-                    ForceMode.Impulse
-                );
-            }
-        }
-    }
-
-    private void OnCollisionEnter(Collision collision)
-    {
-        ComprobarColision(collision, true);
-    }
-
-    private void OnCollisionStay(Collision collision)
-    {
-        ComprobarColision(collision, true);
-    }
-
-    private void OnCollisionExit(Collision collision)
-    {
-        ComprobarColision(collision, false);
-    }
-
-    void ComprobarColision(Collision collision, bool tocando)
-    {
-        if (suelo != null && collision.gameObject == suelo)
-        {
-            enSuelo = tocando;
         }
 
-        if (pared != null && collision.gameObject == pared)
+        // Pared: rayos en 8 direcciones horizontales
+        float alcance = Mathf.Max(b.extents.x, b.extents.z) + distanciaPared;
+        for (int i = 0; i < 8; i++)
         {
-            enPared = tocando;
+            Vector3 dir = Quaternion.Euler(0f, i * 45f, 0f) * Vector3.forward;
+            RaycastHit[] hits = Physics.RaycastAll(b.center, dir, alcance, capasValidas, QueryTriggerInteraction.Ignore);
 
-            if (tocando && collision.contactCount > 0)
+            foreach (RaycastHit h in hits)
             {
-                normalPared = collision.GetContact(0).normal;
+                if (h.collider.transform.IsChildOf(transform)) continue;
+
+                if (Mathf.Abs(h.normal.y) < 0.3f)   // Superficie casi vertical
+                {
+                    enPared = true;
+                    normalPared = new Vector3(h.normal.x, 0f, h.normal.z).normalized;
+                    return;
+                }
             }
         }
     }
