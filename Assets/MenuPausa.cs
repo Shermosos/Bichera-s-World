@@ -1,10 +1,13 @@
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
+using UnityEngine.SceneManagement;
 
 [DefaultExecutionOrder(-100)]
 public class MenuPausa : MonoBehaviour
 {
     [SerializeField] private GameObject panelPausa;
+    [SerializeField] private GameObject botonContinuar;
     [SerializeField] private Behaviour[] controlesJugador;
 
     private bool enPausa;
@@ -22,7 +25,8 @@ public class MenuPausa : MonoBehaviour
 
     private void Update()
     {
-        if (Keyboard.current?.pKey.wasPressedThisFrame != true)
+        Keyboard teclado = Keyboard.current;
+        if (teclado == null || (!teclado.pKey.wasPressedThisFrame && !teclado.escapeKey.wasPressedThisFrame))
             return;
 
         if (enPausa)
@@ -54,6 +58,7 @@ public class MenuPausa : MonoBehaviour
         Cursor.lockState = CursorLockMode.None;
         Cursor.visible = true;
         panelPausa.SetActive(true);
+        EventSystem.current?.SetSelectedGameObject(botonContinuar);
     }
 
     public void Continuar()
@@ -62,6 +67,7 @@ public class MenuPausa : MonoBehaviour
             return;
 
         enPausa = false;
+        EventSystem.current?.SetSelectedGameObject(null);
         panelPausa.SetActive(false);
         Time.timeScale = escalaTiempoAnterior;
         AudioListener.pause = audioPausadoAntes;
@@ -74,6 +80,12 @@ public class MenuPausa : MonoBehaviour
             if (control != null)
                 control.enabled = controlesActivosAntes[i];
         }
+    }
+
+    public void VolverAlMenuPrincipal()
+    {
+        Continuar();
+        SceneManager.LoadScene(MenuPrincipal.EscenaInicio);
     }
 
     private void OnDisable()

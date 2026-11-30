@@ -24,7 +24,12 @@ public class GestorEnemigos : MonoBehaviour
     [SerializeField] private TMP_Text guiaZona;
     [SerializeField] private TMP_Text contadorPosesion;
     [SerializeField] private AudioClip sonidoRondaCompletada;
+    [SerializeField] private bool mostrarCreditosAlGanar;
     [SerializeField, Min(1f)] private float radioCirculo = 4.5f;
+
+    [Header("Audio")]
+    [SerializeField] private AudioClip musicaShooter;
+    [SerializeField] private AudioClip sonidoMuerteZombi;
 
     [Header("Aparición")]
     public int cantidad = 12;
@@ -67,12 +72,15 @@ public class GestorEnemigos : MonoBehaviour
     private readonly List<Vector2> puntosUsados = new List<Vector2>();
     private PlayerController jugador;
     private AudioSource audioRondas;
+    private AudioSource audioMusica;
+    private bool musicaPausadaPorVictoria;
     private int rondaActual;
     private int pendientesAparicion;
     private float siguienteIntento;
     private float siguienteActualizacionHud;
     private bool iniciado;
     private bool esperandoZona;
+    private bool creditosPendientes;
     private Vector3 centroCirculo;
     private LineRenderer circuloZona;
     private Material materialCirculo;
@@ -97,6 +105,18 @@ public class GestorEnemigos : MonoBehaviour
             audioRondas = gameObject.AddComponent<AudioSource>();
             audioRondas.playOnAwake = false;
             audioRondas.spatialBlend = 0f;
+            audioRondas.clip = sonidoRondaCompletada;
+        }
+
+        if (musicaShooter != null)
+        {
+            audioMusica = gameObject.AddComponent<AudioSource>();
+            audioMusica.playOnAwake = false;
+            audioMusica.spatialBlend = 0f;
+            audioMusica.loop = true;
+            audioMusica.volume = 0.25f;
+            audioMusica.clip = musicaShooter;
+            audioMusica.Play();
         }
 
         iniciado = true;
@@ -114,6 +134,22 @@ public class GestorEnemigos : MonoBehaviour
     {
         if (!iniciado)
             return;
+
+        if (creditosPendientes)
+        {
+            if (Time.timeScale > 0f && !AudioListener.pause && (audioRondas == null || !audioRondas.isPlaying))
+            {
+                creditosPendientes = false;
+                MenuPrincipal.MostrarCreditosDeVictoria();
+            }
+            return;
+        }
+
+        if (musicaPausadaPorVictoria && !AudioListener.pause && !audioRondas.isPlaying)
+        {
+            audioMusica.UnPause();
+            musicaPausadaPorVictoria = false;
+        }
 
         if (enemigos.RemoveAll(e => e.cuerpo == null) > 0)
             ActualizarEstadoRonda();
@@ -134,13 +170,15 @@ public class GestorEnemigos : MonoBehaviour
             pendientesAparicion == 0 && enemigos.Count == 0 && Time.deltaTime > 0f)
         {
             rondaActual++;
-            if (audioRondas != null)
-                audioRondas.PlayOneShot(sonidoRondaCompletada);
+            ReproducirVictoria();
 
             if (rondaActual < rondas.Length)
                 PrepararRonda();
             else
+            {
                 ActualizarBalasPosesion(0);
+                creditosPendientes = mostrarCreditosAlGanar;
+            }
 
             ActualizarEstadoRonda();
         }
@@ -149,6 +187,20 @@ public class GestorEnemigos : MonoBehaviour
             ActualizarEstadoRonda();
 
         Perseguir();
+    }
+
+    void ReproducirVictoria()
+    {
+        if (audioRondas == null)
+            return;
+
+        if (audioMusica != null && !musicaPausadaPorVictoria)
+        {
+            audioMusica.Pause();
+            musicaPausadaPorVictoria = true;
+        }
+
+        audioRondas.Play();
     }
 
     void PrepararRonda()
@@ -463,11 +515,29 @@ public class GestorEnemigos : MonoBehaviour
         if (jugador != null && jugador.ZombiControlado == e.cuerpo.transform)
             jugador.ControlarZombi(null);
 
+        ReproducirMuerteZombi(e.cuerpo.transform.position);
         enemigos.Remove(e);
         e.cuerpo.SetActive(false);
         Destroy(e.cuerpo);
         ActualizarEstadoRonda();
         return true;
+    }
+
+    void ReproducirMuerteZombi(Vector3 posicion)
+    {
+        if (sonidoMuerteZombi == null)
+            return;
+
+        GameObject emisor = new GameObject("Sonido de zombi");
+        emisor.transform.position = posicion;
+        AudioSource audioZombi = emisor.AddComponent<AudioSource>();
+        audioZombi.playOnAwake = false;
+        audioZombi.spatialBlend = 1f;
+        audioZombi.minDistance = 6f;
+        audioZombi.maxDistance = 40f;
+        audioZombi.clip = sonidoMuerteZombi;
+        audioZombi.Play();
+        Destroy(emisor, sonidoMuerteZombi.length);
     }
 
     Enemigo BuscarEnemigo(Transform golpeado)

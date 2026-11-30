@@ -1,48 +1,102 @@
 using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.InputSystem;
 using UnityEngine.SceneManagement;
 
 public class MenuPrincipal : MonoBehaviour
 {
+    public const string EscenaInicio = "PantallaPrincipal";
+    private const string EscenaJuego = "Escena Principal";
+    private static bool abrirCreditosAlCargar;
+
     public GameObject panelAjustes;
+    public GameObject panelCreditos;
     public GameObject botonJugar;
     public GameObject botonAjustes;
+    public GameObject botonCreditos;
+    [SerializeField] private GameObject volverAjustes;
+    [SerializeField] private GameObject volverCreditos;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ReiniciarEstadoDeInicio()
+    {
+        abrirCreditosAlCargar = false;
+    }
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+    private static void IniciarDesdeElMenu()
+    {
+        if (SceneManager.GetActiveScene().name == EscenaJuego)
+            SceneManager.LoadScene(EscenaInicio);
+    }
+
+    public static void MostrarCreditosDeVictoria()
+    {
+        abrirCreditosAlCargar = true;
+        SceneManager.LoadScene(EscenaInicio);
+    }
+
+    private void Start()
+    {
+        Time.timeScale = 1f;
+        AudioListener.pause = false;
+        Cursor.lockState = CursorLockMode.None;
+        Cursor.visible = true;
+        if (abrirCreditosAlCargar)
+        {
+            abrirCreditosAlCargar = false;
+            AbrirCreditos();
+        }
+        else
+        {
+            MostrarPanel(null, botonJugar);
+        }
+    }
+
+    private void Update()
+    {
+        if (Keyboard.current?.escapeKey.wasPressedThisFrame != true)
+            return;
+
+        if (panelAjustes.activeSelf)
+            CerrarAjustes();
+        else if (panelCreditos.activeSelf)
+            CerrarCreditos();
+    }
 
     public void Jugar()
     {
-        SceneManager.LoadScene("SampleScene");
+        SceneManager.LoadScene(EscenaJuego);
     }
 
     public void AbrirAjustes()
     {
-        panelAjustes.SetActive(true);
-        botonJugar.SetActive(false);
-        botonAjustes.SetActive(false);
-        botonCreditos.SetActive(false);
+        MostrarPanel(panelAjustes, volverAjustes);
     }
 
     public void CerrarAjustes()
     {
-        panelAjustes.SetActive(false);
-        botonJugar.SetActive(true);
-        botonAjustes.SetActive(true);
-        botonCreditos.SetActive(true);
+        MostrarPanel(null, botonAjustes);
     }
-    public GameObject panelCreditos;
-    public GameObject botonCreditos;
 
     public void AbrirCreditos()
     {
-        panelCreditos.SetActive(true);
-        botonJugar.SetActive(false);
-        botonAjustes.SetActive(false);
-        botonCreditos.SetActive(false);
+        MostrarPanel(panelCreditos, volverCreditos);
     }
 
     public void CerrarCreditos()
     {
-        panelCreditos.SetActive(false);
-        botonJugar.SetActive(true);
-        botonAjustes.SetActive(true);
-        botonCreditos.SetActive(true);
+        MostrarPanel(null, botonCreditos);
+    }
+
+    private void MostrarPanel(GameObject panel, GameObject foco)
+    {
+        panelAjustes.SetActive(panel == panelAjustes);
+        panelCreditos.SetActive(panel == panelCreditos);
+        bool mostrarInicio = panel == null;
+        botonJugar.SetActive(mostrarInicio);
+        botonAjustes.SetActive(mostrarInicio);
+        botonCreditos.SetActive(mostrarInicio);
+        EventSystem.current?.SetSelectedGameObject(foco);
     }
 }

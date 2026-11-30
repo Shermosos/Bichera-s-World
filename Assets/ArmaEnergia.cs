@@ -286,6 +286,8 @@ public class ProyectilEnergia : MonoBehaviour
             audioVuelo.spatialBlend = 0f;
             audioVuelo.loop = true;
             audioVuelo.clip = sonidoVuelo;
+            // El archivo de electricidad empieza con 150 ms de silencio.
+            audioVuelo.timeSamples = Mathf.Min(Mathf.RoundToInt(sonidoVuelo.frequency * 0.15f), sonidoVuelo.samples - 1);
             audioVuelo.Play();
         }
     }
@@ -359,7 +361,7 @@ public class ProyectilEnergia : MonoBehaviour
     void ControlarZombi(Transform golpeado)
     {
         PlayerController jugador = ignorar != null ? ignorar.GetComponent<PlayerController>() : null;
-        if (jugador == null || jugador.ZombiControlado != null)
+        if (jugador == null || jugador.DentroVehiculo || jugador.ZombiControlado != null)
             return;
 
         foreach (GestorEnemigos gestor in jugador.GetComponents<GestorEnemigos>())

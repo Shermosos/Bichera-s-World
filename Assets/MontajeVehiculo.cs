@@ -1,224 +1,209 @@
+using TMPro;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
+[RequireComponent(typeof(CarController))]
 public class MontajeVehiculo : MonoBehaviour
 {
-    [Header("VEHICULO")]
-    public MonoBehaviour carController;
-    public Transform driverSeat;
-    public Transform exitPoint;
+    [SerializeField] private Transform asiento;
+    [SerializeField] private Transform salida;
+    [SerializeField] private Transform camaraConduccion;
+    [SerializeField] private PlayerController jugador;
+    [SerializeField] private TMP_Text aviso;
+    [SerializeField] private TMP_Text mira;
+    [SerializeField, Min(0.5f)] private float distanciaMontaje = 3.2f;
+    [SerializeField] private AudioClip sonidoPuerta;
 
-    [Header("PERSONAJE")]
-    public CharacterController characterController;
-    public GameObject playerModel;
-    public PlayerController playerMovement;
+    private CarController camioneta;
+    private CapsuleCollider capsula;
+    private PrimeraPersona primeraPersona;
+    private ScriptSalto salto;
+    private ArmaEnergia arma;
+    private Rigidbody cuerpoJugador;
+    private AudioSource audioPuerta;
+    private float radioCapsula;
+    private float alturaCapsula;
+    private bool ocupada;
+    private bool saltoActivo;
+    private bool armaActiva;
+    private bool miraActiva;
+    private bool cinematicoOriginal;
+    private float salidaBloqueadaHasta;
 
-    [Header("CAMARA")]
-    public Transform playerCamera;
-    public PrimeraPersona primeraPersona;
-    public Transform carCameraPosition;
-
-    [Header("INPUT SYSTEM")]
-    public InputActionReference interactAction;
-
-    [Header("CONFIGURACION")]
-    public float enterDistance = 6f;
-    public float cameraSpeed = 5f;
-    public bool mostrarDebug = true;
-
-    private bool insideCar = false;
-
-    // Para restaurar la camara al salir
-    private Vector3 camLocalPos;
-    private Quaternion camLocalRot;
-
-    // Para ocultar al personaje sin desactivar este objeto
-    private Renderer[] renderers;
-    private Collider[] colliders;
-
-    private void Start()
+    void Start()
     {
-        if (carController != null)
-            carController.enabled = false;
+        camioneta = GetComponent<CarController>();
+        if (jugador == null)
+            jugador = FindAnyObjectByType<PlayerController>();
 
-        if (playerCamera != null)
+        if (aviso == null)
+            aviso = GameObject.Find("Aviso de Pickup")?.GetComponent<TMP_Text>();
+
+        if (!camioneta.enabled || jugador == null || asiento == null || salida == null || camaraConduccion == null)
         {
-            camLocalPos = playerCamera.localPosition;
-            camLocalRot = playerCamera.localRotation;
-        }
-
-        if (playerModel != null)
-        {
-            renderers = playerModel.GetComponentsInChildren<Renderer>(true);
-            colliders = playerModel.GetComponentsInChildren<Collider>(true);
-        }
-
-        if (mostrarDebug)
-        {
-            Debug.Log("[Montaje] Script activo en el objeto: " + gameObject.name);
-
-            if (interactAction == null)
-                Debug.LogWarning("[Montaje] Interact Action NO esta asignada.");
-            else
-                Debug.Log("[Montaje] Accion: " + interactAction.action.name
-                    + " | Mapa: " + interactAction.action.actionMap.name
-                    + " | Archivo: " + interactAction.action.actionMap.asset.name
-                    + " | Habilitada: " + interactAction.action.enabled);
-
-            if (carController == null) Debug.LogWarning("[Montaje] Car Controller NO asignado.");
-            if (driverSeat == null) Debug.LogWarning("[Montaje] Driver Seat NO asignado.");
-            if (exitPoint == null) Debug.LogWarning("[Montaje] Exit Point NO asignado.");
-            if (characterController == null) Debug.LogWarning("[Montaje] Character Controller NO asignado.");
-        }
-    }
-
-    private void OnEnable()
-    {
-        if (interactAction != null)
-            interactAction.action.Enable();
-    }
-
-    private void OnDisable()
-    {
-        if (interactAction != null)
-            interactAction.action.Disable();
-    }
-
-    private void Update()
-    {
-        if (interactAction == null || carController == null)
-            return;
-
-        if (!interactAction.action.WasPressedThisFrame())
-            return;
-
-        if (!insideCar)
-        {
-            float distCoche = Vector3.Distance(transform.position, carController.transform.position);
-            float distAsiento = driverSeat != null
-                ? Vector3.Distance(transform.position, driverSeat.position)
-                : float.MaxValue;
-            float distance = Mathf.Min(distCoche, distAsiento);
-
-            if (mostrarDebug)
-                Debug.Log("[Montaje] E pulsada. Distancia = " + distance.ToString("F2")
-                    + " | Maxima permitida = " + enterDistance);
-
-            if (distance <= enterDistance)
-                EnterCar();
-            else if (mostrarDebug)
-                Debug.Log("[Montaje] Demasiado lejos del coche.");
-        }
-        else
-        {
-            if (mostrarDebug) Debug.Log("[Montaje] E pulsada dentro del coche: salgo.");
-            ExitCar();
-        }
-    }
-
-    private void EnterCar()
-    {
-        if (driverSeat == null || characterController == null)
-        {
-            Debug.LogWarning("[Montaje] Falta Driver Seat o Character Controller.");
+            enabled = false;
             return;
         }
 
-        insideCar = true;
-
-        if (playerMovement != null)
-            playerMovement.enabled = false;
-
-        if (primeraPersona != null)
-            primeraPersona.enabled = false;
-
-        // El CharacterController debe estar desactivado antes de teletransportar
-        characterController.enabled = false;
-
-        transform.SetPositionAndRotation(driverSeat.position, driverSeat.rotation);
-
-        SetPlayerModelVisible(false);
-
-        carController.enabled = true;
-
-        if (mostrarDebug) Debug.Log("[Montaje] Has entrado en el coche.");
-    }
-
-    private void ExitCar()
-    {
-        if (exitPoint == null)
+        capsula = jugador.GetComponent<CapsuleCollider>();
+        primeraPersona = jugador.GetComponent<PrimeraPersona>();
+        salto = jugador.GetComponent<ScriptSalto>();
+        arma = jugador.GetComponentInChildren<ArmaEnergia>(true);
+        if (capsula == null || primeraPersona == null || primeraPersona.camara == null)
         {
-            Debug.LogWarning("[Montaje] Falta Exit Point.");
+            enabled = false;
             return;
         }
 
-        insideCar = false;
+        radioCapsula = capsula.radius;
+        alturaCapsula = capsula.height;
 
-        // Primero apagamos el coche y despues activamos al jugador
-        // (por si ambos comparten la accion Move)
-        carController.enabled = false;
-
-        // Salir de pie, sin inclinacion
-        transform.SetPositionAndRotation(
-            exitPoint.position,
-            Quaternion.Euler(0f, exitPoint.eulerAngles.y, 0f)
-        );
-
-        SetPlayerModelVisible(true);
-
-        // Devolver la camara a su sitio original
-        if (playerCamera != null)
+        if (sonidoPuerta != null)
         {
-            playerCamera.localPosition = camLocalPos;
-            playerCamera.localRotation = camLocalRot;
+            audioPuerta = salida.gameObject.AddComponent<AudioSource>();
+            audioPuerta.playOnAwake = false;
+            audioPuerta.spatialBlend = 1f;
+            audioPuerta.minDistance = 5f;
+            audioPuerta.maxDistance = 20f;
+        }
+    }
+
+    void Update()
+    {
+        if (Time.timeScale == 0f)
+            return;
+
+        bool cerca = jugador.isActiveAndEnabled && jugador.ZombiControlado == null &&
+            (jugador.transform.position - asiento.position).sqrMagnitude <= distanciaMontaje * distanciaMontaje;
+        string mensaje = ocupada
+            ? Time.time < salidaBloqueadaHasta ? "Sin espacio para bajar" : "G · Bajar"
+            : cerca ? "G · Montar" : "";
+        if ((ocupada || cerca) && Keyboard.current?.gKey.wasPressedThisFrame == true)
+        {
+            if (ocupada)
+            {
+                if (Bajar())
+                    mensaje = "G · Montar";
+                else
+                {
+                    salidaBloqueadaHasta = Time.time + 1.25f;
+                    mensaje = "Sin espacio para bajar";
+                }
+            }
+            else if (Montar())
+                mensaje = "G · Bajar";
         }
 
-        characterController.enabled = true;
-
-        if (playerMovement != null)
-            playerMovement.enabled = true;
-
-        if (primeraPersona != null)
-            primeraPersona.enabled = true;
-
-        if (mostrarDebug) Debug.Log("[Montaje] Has salido del coche.");
+        if (aviso != null && aviso.text != mensaje)
+            aviso.text = mensaje;
     }
 
-    // Oculta/muestra al personaje SIN desactivar el GameObject
-    // (si lo desactivaramos, este script dejaria de funcionar)
-    private void SetPlayerModelVisible(bool visible)
+    bool Montar()
     {
-        if (renderers != null)
-            foreach (Renderer r in renderers)
-                if (r != null) r.enabled = visible;
+        cuerpoJugador = jugador.GetComponent<Rigidbody>();
+        if (cuerpoJugador == null)
+            return false;
 
-        if (colliders != null)
-            foreach (Collider c in colliders)
-                if (c != null && c != characterController) c.enabled = visible;
+        ocupada = true;
+        salidaBloqueadaHasta = 0f;
+        cinematicoOriginal = cuerpoJugador.isKinematic;
+        if (!cinematicoOriginal)
+        {
+            cuerpoJugador.linearVelocity = Vector3.zero;
+            cuerpoJugador.angularVelocity = Vector3.zero;
+        }
+        cuerpoJugador.isKinematic = true;
+        capsula.enabled = false;
+        jugador.CambiarOcupacionVehiculo(true);
+        jugador.enabled = false;
+        primeraPersona.enabled = false;
+
+        if (salto != null)
+        {
+            saltoActivo = salto.enabled;
+            salto.enabled = false;
+        }
+        if (arma != null)
+        {
+            armaActiva = arma.gameObject.activeSelf;
+            arma.gameObject.SetActive(false);
+        }
+        if (mira != null)
+        {
+            miraActiva = mira.enabled;
+            mira.enabled = false;
+        }
+
+        camioneta.CambiarOcupacion(true);
+        ActualizarPosicionConductor();
+        return true;
     }
 
-    private void LateUpdate()
+    bool Bajar()
     {
-        if (!insideCar)
-            return;
+        Vector3 ladoOpuesto = transform.position + transform.right * 2.3f;
+        Vector3 detras = transform.position - transform.forward * 3.5f;
+        if (!BuscarSalida(salida.position, out Vector3 posicion) &&
+            !BuscarSalida(ladoOpuesto, out posicion) &&
+            !BuscarSalida(detras, out posicion))
+            return false;
 
-        // El personaje sigue al asiento mientras el coche se mueve
-        if (driverSeat != null)
-            transform.SetPositionAndRotation(driverSeat.position, driverSeat.rotation);
+        ocupada = false;
+        camioneta.CambiarOcupacion(false);
+        Quaternion rotacion = Quaternion.Euler(0f, transform.eulerAngles.y, 0f);
+        jugador.transform.SetPositionAndRotation(posicion, rotacion);
+        cuerpoJugador.position = posicion;
+        cuerpoJugador.rotation = rotacion;
+        cuerpoJugador.isKinematic = cinematicoOriginal;
+        capsula.enabled = true;
+        jugador.CambiarOcupacionVehiculo(false);
+        jugador.enabled = true;
+        primeraPersona.enabled = true;
 
-        if (playerCamera == null || carCameraPosition == null)
-            return;
+        if (salto != null)
+            salto.enabled = saltoActivo;
+        if (arma != null)
+            arma.gameObject.SetActive(armaActiva);
+        if (mira != null)
+            mira.enabled = miraActiva;
 
-        playerCamera.position = Vector3.Lerp(
-            playerCamera.position,
-            carCameraPosition.position,
-            cameraSpeed * Time.deltaTime
-        );
+        if (audioPuerta != null)
+            audioPuerta.PlayOneShot(sonidoPuerta);
 
-        playerCamera.rotation = Quaternion.Slerp(
-            playerCamera.rotation,
-            carCameraPosition.rotation,
-            cameraSpeed * Time.deltaTime
-        );
+        return true;
+    }
+
+    bool BuscarSalida(Vector3 punto, out Vector3 posicion)
+    {
+        posicion = default;
+        if (!Physics.Raycast(punto + Vector3.up * 2.5f, Vector3.down, out RaycastHit suelo,
+            5f, ~0, QueryTriggerInteraction.Ignore) || suelo.normal.y < 0.6f ||
+            suelo.collider.transform.IsChildOf(transform))
+            return false;
+
+        posicion = suelo.point + Vector3.up * 0.08f;
+        Vector3 baseCapsula = posicion + Vector3.up * radioCapsula;
+        Vector3 cabeza = posicion + Vector3.up * (alturaCapsula - radioCapsula);
+        return !Physics.CheckCapsule(baseCapsula, cabeza, radioCapsula, ~0, QueryTriggerInteraction.Ignore);
+    }
+
+    void LateUpdate()
+    {
+        if (ocupada)
+            ActualizarPosicionConductor();
+    }
+
+    void ActualizarPosicionConductor()
+    {
+        Quaternion rotacion = Quaternion.Euler(0f, asiento.eulerAngles.y, 0f);
+        jugador.transform.SetPositionAndRotation(asiento.position, rotacion);
+
+        Vector3 objetivoCamara = camaraConduccion.position;
+        Vector3 haciaCamara = objetivoCamara - asiento.position;
+        if (ProyectilEnergia.BuscarImpacto(asiento.position, haciaCamara.normalized, haciaCamara.magnitude,
+            transform, jugador.transform, out RaycastHit obstaculo))
+            objetivoCamara = asiento.position + haciaCamara.normalized * Mathf.Max(0.3f, obstaculo.distance - 0.15f);
+
+        primeraPersona.camara.SetPositionAndRotation(objetivoCamara, camaraConduccion.rotation);
     }
 }

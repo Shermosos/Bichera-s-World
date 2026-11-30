@@ -17,6 +17,7 @@ public class PlayerController : MonoBehaviour
     private float tiempoControlRestante;
     private Animator animadorZombiControlado;
     private bool movimientoRaizZombi;
+    public bool DentroVehiculo { get; private set; }
     private readonly List<SkinnedMeshRenderer> mallasOcultasDuranteControl = new();
 
     [Header("Agacharse")]
@@ -181,7 +182,13 @@ public class PlayerController : MonoBehaviour
         }
 
         tiempoControlRestante = zombi != null ? DuracionControlZombi : 0f;
-        ActualizarVisibilidadPersonaje(zombi != null);
+        ActualizarVisibilidadPersonaje(zombi != null || DentroVehiculo);
+    }
+
+    public void CambiarOcupacionVehiculo(bool dentro)
+    {
+        DentroVehiculo = dentro;
+        ActualizarVisibilidadPersonaje(dentro || ZombiControlado != null);
     }
 
     private void ActualizarVisibilidadPersonaje(bool ocultar)
