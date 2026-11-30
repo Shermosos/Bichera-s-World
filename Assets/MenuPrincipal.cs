@@ -9,7 +9,7 @@ public class MenuPrincipal : MonoBehaviour
 
     public void Jugar()
     {
-        SceneManager.LoadScene("NombreDeTuEscena");
+        SceneManager.LoadScene("SampleScene");
     }
 
     public void AbrirAjustes()
