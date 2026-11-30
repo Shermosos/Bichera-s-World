@@ -578,10 +578,19 @@ public class GestorEnemigos : MonoBehaviour
             direccion.y = 0f;
             float distancia = direccion.magnitude;
 
-            if (controlado == null && reiniciarAlTocar && distancia <= distanciaContacto)
+            if (Time.deltaTime > 0f && distancia <= distanciaContacto)
             {
-                SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
-                return;
+                if (controlado != null && Mathf.Abs(posicionObjetivo.y - t.position.y) <= distanciaContacto)
+                {
+                    Eliminar(controlado);
+                    return;
+                }
+
+                if (controlado == null && reiniciarAlTocar)
+                {
+                    SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
+                    return;
+                }
             }
 
             // Fuera del alcance: da vueltas en círculo
