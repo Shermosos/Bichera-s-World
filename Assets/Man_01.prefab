@@ -192,6 +192,8 @@ MonoBehaviour:
   alcance: 100
   colorEnergia: {r: 0.2, g: 0.9, b: 1, a: 1}
   proyectilPrefab: {fileID: 0}
+  sonidoRecarga: {fileID: 8300000, guid: 0496dc138d934fcbafc652b056f17009, type: 3}
+  sonidoDisparo: {fileID: 8300000, guid: e86a4aa6a40648d49a8b687ab84ea181, type: 3}
 --- !u!1 &264824782384947507
 GameObject:
   m_ObjectHideFlags: 0

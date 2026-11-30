@@ -31,7 +31,12 @@ public class ArmaEnergia : MonoBehaviour
     [SerializeField] private TMP_Text contadorBalas;
     [SerializeField] private TMP_Text temporizadorControl;
 
+    [Header("Sonidos")]
+    [SerializeField] private AudioClip sonidoRecarga;
+    [SerializeField] private AudioClip sonidoDisparo;
+
     Transform jugador;
+    private AudioSource audioArma;
     private PlayerController controlador;
     private Renderer[] renderizadoresArma;
     private bool rifleOculto;
@@ -46,6 +51,13 @@ public class ArmaEnergia : MonoBehaviour
         jugador = transform.root;             // El jugador (Capsule) antes de mover el arma
         controlador = jugador.GetComponent<PlayerController>();
         renderizadoresArma = GetComponentsInChildren<Renderer>(true);
+
+        if ((sonidoRecarga != null || sonidoDisparo != null) && !TryGetComponent(out audioArma))
+        {
+            audioArma = gameObject.AddComponent<AudioSource>();
+            audioArma.playOnAwake = false;
+            audioArma.spatialBlend = 0f;
+        }
     }
 
     void Start()
@@ -108,6 +120,7 @@ public class ArmaEnergia : MonoBehaviour
         if (balas < capacidadCargador && Keyboard.current?.uKey.wasPressedThisFrame == true)
         {
             tiempoRecargaRestante = duracionRecarga;
+            ReproducirSonido(sonidoRecarga);
             ActualizarContador();
             return;
         }
@@ -126,6 +139,12 @@ public class ArmaEnergia : MonoBehaviour
             balas--;
             ActualizarContador();
         }
+    }
+
+    private void ReproducirSonido(AudioClip sonido)
+    {
+        if (audioArma != null && sonido != null)
+            audioArma.PlayOneShot(sonido);
     }
 
     private void CambiarVisibilidadRifle(bool ocultar)
@@ -191,6 +210,7 @@ public class ArmaEnergia : MonoBehaviour
             : CrearProyectil(origen, color);
         ProyectilEnergia pe = p.AddComponent<ProyectilEnergia>();
         pe.Iniciar(dir, velocidadProyectil, alcance, color, jugador, control, zombi);
+        ReproducirSonido(sonidoDisparo);
 
         // Fogonazo
         GameObject flash = new GameObject("Fogonazo");
