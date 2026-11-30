@@ -18,6 +18,7 @@ public class GestorEnemigos : MonoBehaviour
     [Header("Rondas")]
     [SerializeField] private Ronda[] rondas = System.Array.Empty<Ronda>();
     [SerializeField] private TMP_Text estadoRonda;
+    [SerializeField] private AudioClip sonidoRondaCompletada;
 
     [Header("Aparición")]
     public int cantidad = 12;
@@ -56,6 +57,7 @@ public class GestorEnemigos : MonoBehaviour
 
     private readonly List<Enemigo> enemigos = new List<Enemigo>();
     private PlayerController jugador;
+    private AudioSource audioRondas;
     private int rondaActual;
     private int pendientesAparicion;
     private float siguienteIntento;
@@ -69,6 +71,13 @@ public class GestorEnemigos : MonoBehaviour
         {
             Debug.LogError("GestorEnemigos: falta asignar el enemigo en 'Enemigo Prefab'.");
             return;
+        }
+
+        if (sonidoRondaCompletada != null)
+        {
+            audioRondas = gameObject.AddComponent<AudioSource>();
+            audioRondas.playOnAwake = false;
+            audioRondas.spatialBlend = 0f;
         }
 
         iniciado = true;
@@ -92,6 +101,9 @@ public class GestorEnemigos : MonoBehaviour
             pendientesAparicion == 0 && enemigos.Count == 0 && Time.deltaTime > 0f)
         {
             rondaActual++;
+            if (audioRondas != null)
+                audioRondas.PlayOneShot(sonidoRondaCompletada);
+
             if (rondaActual < rondas.Length)
             {
                 pendientesAparicion = rondas[rondaActual].cantidad;

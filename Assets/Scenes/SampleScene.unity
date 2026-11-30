@@ -18340,6 +18340,7 @@ MonoBehaviour:
   - cantidad: 20
   - cantidad: 30
   estadoRonda: {fileID: 1900100048}
+  sonidoRondaCompletada: {fileID: 8300000, guid: bae02856e4ab47c1b892161c75aaa037, type: 3}
   cantidad: 12
   radioMaximo: 20
   carretera: {fileID: 0}
