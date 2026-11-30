@@ -1,4 +1,3 @@
-using System.Collections;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
@@ -17,8 +16,6 @@ public class MenuPrincipal : MonoBehaviour
     public GameObject botonCreditos;
     [SerializeField] private GameObject volverAjustes;
     [SerializeField] private GameObject volverCreditos;
-    [SerializeField] private GameObject pantallaCarga;
-    private bool cargando;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     private static void ReiniciarEstadoDeInicio()
@@ -58,7 +55,7 @@ public class MenuPrincipal : MonoBehaviour
 
     private void Update()
     {
-        if (cargando || Keyboard.current?.escapeKey.wasPressedThisFrame != true)
+        if (Keyboard.current?.escapeKey.wasPressedThisFrame != true)
             return;
 
         if (panelAjustes.activeSelf)
@@ -69,20 +66,7 @@ public class MenuPrincipal : MonoBehaviour
 
     public void Jugar()
     {
-        if (cargando)
-            return;
-
-        cargando = true;
-        StartCoroutine(CargarPartida());
-    }
-
-    private IEnumerator CargarPartida()
-    {
-        MostrarPanel(null, null);
-        pantallaCarga.SetActive(true);
-
-        yield return null;
-        yield return SceneManager.LoadSceneAsync(EscenaJuego);
+        SceneManager.LoadScene(EscenaJuego);
     }
 
     public void AbrirAjustes()
@@ -109,7 +93,7 @@ public class MenuPrincipal : MonoBehaviour
     {
         panelAjustes.SetActive(panel == panelAjustes);
         panelCreditos.SetActive(panel == panelCreditos);
-        bool mostrarInicio = panel == null && !cargando;
+        bool mostrarInicio = panel == null;
         botonJugar.SetActive(mostrarInicio);
         botonAjustes.SetActive(mostrarInicio);
         botonCreditos.SetActive(mostrarInicio);
