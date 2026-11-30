@@ -323,7 +323,7 @@ public class GestorEnemigos : MonoBehaviour
         }
 
         if (estadoRonda != null)
-            estadoRonda.text = $"Ronda {rondaActual + 1}/{rondas.Length}  ·  Zombis restantes: {enemigos.Count + pendientesAparicion}";
+            estadoRonda.text = $"Ronda {rondaActual + 1}/{rondas.Length}  ·  Zombis: {enemigos.Count + pendientesAparicion}";
         if (guiaZona == null)
             return;
 
@@ -346,8 +346,15 @@ public class GestorEnemigos : MonoBehaviour
             return;
         }
 
-        haciaObjetivo = HaciaZombiMasCercano();
-        Vector3 direccion = transform.InverseTransformDirection(haciaObjetivo);
+        Transform controlado = jugador != null ? jugador.ZombiControlado : null;
+        Transform puntoDeVista = controlado != null ? controlado : transform;
+        if (!BuscarZombiMasCercano(puntoDeVista, out haciaObjetivo))
+        {
+            guiaZona.text = "Controlas al último zombi";
+            return;
+        }
+
+        Vector3 direccion = puntoDeVista.InverseTransformDirection(haciaObjetivo);
         string rumbo = Mathf.Abs(direccion.x) > Mathf.Abs(direccion.z)
             ? (direccion.x > 0f ? "derecha" : "izquierda")
             : (direccion.z > 0f ? "delante" : "detrás");
@@ -361,16 +368,16 @@ public class GestorEnemigos : MonoBehaviour
         return direccion;
     }
 
-    Vector3 HaciaZombiMasCercano()
+    bool BuscarZombiMasCercano(Transform puntoDeVista, out Vector3 direccion)
     {
-        Vector3 direccion = HaciaZonaActual();
+        direccion = default;
         float distanciaMinima = float.PositiveInfinity;
         foreach (Enemigo enemigo in enemigos)
         {
-            if (enemigo.cuerpo == null)
+            if (enemigo.cuerpo == null || enemigo.cuerpo.transform == puntoDeVista)
                 continue;
 
-            Vector3 candidato = enemigo.cuerpo.transform.position - transform.position;
+            Vector3 candidato = enemigo.cuerpo.transform.position - puntoDeVista.position;
             candidato.y = 0f;
             if (candidato.sqrMagnitude >= distanciaMinima)
                 continue;
@@ -378,7 +385,7 @@ public class GestorEnemigos : MonoBehaviour
             direccion = candidato;
             distanciaMinima = candidato.sqrMagnitude;
         }
-        return direccion;
+        return distanciaMinima < float.PositiveInfinity;
     }
 
     // ---------- APARICIÓN ----------
@@ -554,28 +561,31 @@ public class GestorEnemigos : MonoBehaviour
 
     void Perseguir()
     {
+        Transform controlado = jugador != null ? jugador.ZombiControlado : null;
+        Vector3 posicionObjetivo = controlado != null ? controlado.position : transform.position;
+
         foreach (Enemigo e in enemigos)
         {
             if (e.cuerpo == null) continue;
             Transform t = e.cuerpo.transform;
-            if (jugador != null && jugador.ZombiControlado == t)
+            if (controlado == t)
             {
                 e.persiguiendo = true;
                 continue;
             }
 
-            Vector3 direccion = transform.position - t.position;
+            Vector3 direccion = posicionObjetivo - t.position;
             direccion.y = 0f;
             float distancia = direccion.magnitude;
 
-            if (reiniciarAlTocar && distancia <= distanciaContacto)
+            if (controlado == null && reiniciarAlTocar && distancia <= distanciaContacto)
             {
                 SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
                 return;
             }
 
             // Fuera del alcance: da vueltas en círculo
-            if (rondas.Length == 0 && distancia > distanciaDeteccion)
+            if (controlado == null && rondas.Length == 0 && distancia > distanciaDeteccion)
             {
                 if (e.persiguiendo)
                 {
