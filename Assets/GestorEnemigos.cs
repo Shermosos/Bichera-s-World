@@ -505,7 +505,7 @@ public class GestorEnemigos : MonoBehaviour
         enemigos.Add(nuevoEnemigo);
     }
 
-    // ---------- ELIMINAR (lo llama el proyectil) ----------
+    // ---------- ELIMINAR ----------
 
     public bool Eliminar(Transform golpeado)
     {

@@ -34,16 +34,21 @@ public class CarController : MonoBehaviour
     public Transform centerOfMass;
 
     private Rigidbody rb;
+    private BoxCollider chasis;
     private AudioSource audioMotor;
+    private GestorEnemigos gestorEnemigos;
 
     private float acceleration;
     private float steering;
     private bool handbrake;
     private bool ocupado;
+    private float avanceAntesDelContacto;
+    private readonly Collider[] contactosFrontales = new Collider[24];
 
     private void Awake()
     {
         rb = GetComponent<Rigidbody>();
+        chasis = GetComponent<BoxCollider>();
         if (ajustarAlSueloAlIniciar)
             AjustarAlSuelo();
 
@@ -119,9 +124,10 @@ public class CarController : MonoBehaviour
         return rueda;
     }
 
-    public void CambiarOcupacion(bool tieneConductor)
+    public void CambiarOcupacion(bool tieneConductor, GestorEnemigos enemigos = null)
     {
         ocupado = tieneConductor;
+        gestorEnemigos = tieneConductor ? enemigos : null;
         acceleration = 0f;
         steering = 0f;
         handbrake = false;
@@ -195,6 +201,8 @@ public class CarController : MonoBehaviour
         // Motor trasero
         bool frenando = !ocupado || handbrake;
         float velocidadLongitudinal = Vector3.Dot(rb.linearVelocity, transform.forward);
+        avanceAntesDelContacto = velocidadLongitudinal;
+        ComprobarParachoques();
         bool limitaMotor = Mathf.Abs(velocidadLongitudinal) >= velocidadMaxima &&
             velocidadLongitudinal * acceleration > 0f;
         float parMotor = frenando || limitaMotor ? 0f : acceleration * motorForce;
@@ -221,6 +229,74 @@ public class CarController : MonoBehaviour
         UpdateWheel(frontRight, frontRightModel);
         UpdateWheel(rearLeft, rearLeftModel);
         UpdateWheel(rearRight, rearRightModel);
+    }
+
+    private void OnCollisionEnter(Collision collision)
+    {
+        ComprobarAtropello(collision);
+    }
+
+    private void OnCollisionStay(Collision collision)
+    {
+        ComprobarAtropello(collision);
+    }
+
+    private void ComprobarAtropello(Collision collision)
+    {
+        if (!PuedeAtropellar())
+            return;
+
+        float frenteChasis = chasis.center.z + chasis.size.z * 0.5f;
+        for (int i = 0; i < collision.contactCount; i++)
+        {
+            ContactPoint contacto = collision.GetContact(i);
+            if (contacto.thisCollider != chasis ||
+                Vector3.Dot(contacto.normal, transform.forward) > -0.35f ||
+                transform.InverseTransformPoint(contacto.point).z < frenteChasis - 0.2f)
+                continue;
+
+            gestorEnemigos.Eliminar(contacto.otherCollider.transform);
+            return;
+        }
+    }
+
+    private bool PuedeAtropellar()
+    {
+        return ocupado && gestorEnemigos != null && gestorEnemigos.isActiveAndEnabled &&
+            (avanceAntesDelContacto >= 0.15f ||
+             (avanceAntesDelContacto >= -0.15f && acceleration > 0f));
+    }
+
+    private void ComprobarParachoques()
+    {
+        if (!PuedeAtropellar())
+            return;
+
+        Quaternion rotacion = rb.rotation;
+        Vector3 frente = chasis.center + Vector3.forward * (chasis.size.z * 0.5f);
+        Vector3 parachoques = rb.position + rotacion * frente;
+        float alcance = 0.25f + Mathf.Max(0f, avanceAntesDelContacto) * Time.fixedDeltaTime;
+        Vector3 centro = parachoques + rotacion * Vector3.forward * (alcance * 0.5f);
+        Vector3 semiejes = new Vector3(chasis.size.x * 0.47f, chasis.size.y * 0.5f, alcance * 0.5f);
+        int cantidad = Physics.OverlapBoxNonAlloc(centro, semiejes, contactosFrontales, rotacion,
+            ~0, QueryTriggerInteraction.Ignore);
+
+        for (int i = 0; i < cantidad; i++)
+        {
+            Collider contacto = contactosFrontales[i];
+            Transform enemigo = gestorEnemigos.ObtenerZombi(contacto.transform);
+            if (enemigo == null)
+                continue;
+
+            Vector3 desplazamiento = contacto.ClosestPoint(parachoques) - parachoques;
+            if (desplazamiento.sqrMagnitude > 0.0001f &&
+                ProyectilEnergia.BuscarImpacto(parachoques, desplazamiento.normalized,
+                    desplazamiento.magnitude, transform, null, out RaycastHit impacto) &&
+                !impacto.collider.transform.IsChildOf(enemigo))
+                continue;
+
+            gestorEnemigos.Eliminar(enemigo);
+        }
     }
 
     private void UpdateWheel(WheelCollider wheel, Transform model)

@@ -134,7 +134,7 @@ public class MontajeVehiculo : MonoBehaviour
             mira.enabled = false;
         }
 
-        camioneta.CambiarOcupacion(true);
+        camioneta.CambiarOcupacion(true, jugador.GetComponent<GestorEnemigos>());
         ActualizarPosicionConductor();
         return true;
     }

@@ -20,7 +20,7 @@ public class ArmaEnergia : MonoBehaviour
     public float cadencia = 0.15f;            // Segundos entre disparos
     public float velocidadProyectil = 60f;
     public float alcance = 100f;
-    public Color colorEnergia = new Color(0.2f, 0.9f, 1f, 1f);
+    public Color colorEnergia = new Color(0.15f, 1f, 0.25f, 1f);
     [SerializeField] private Color colorControl = Color.yellow;
     public GameObject proyectilPrefab;        // Opcional: si lo dejas vacío se crea uno de energía
 
