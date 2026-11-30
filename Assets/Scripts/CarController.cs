@@ -34,6 +34,7 @@ public class CarController : MonoBehaviour
     public Transform centerOfMass;
 
     private Rigidbody rb;
+    public float VelocidadKmh => Vector3.ProjectOnPlane(rb.linearVelocity, Vector3.up).magnitude * 3.6f;
     private BoxCollider chasis;
     private AudioSource audioMotor;
     private GestorEnemigos gestorEnemigos;

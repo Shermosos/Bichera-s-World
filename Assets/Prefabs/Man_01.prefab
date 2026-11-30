@@ -194,7 +194,8 @@ MonoBehaviour:
   proyectilPrefab: {fileID: 0}
   sonidoRecarga: {fileID: 8300000, guid: 0496dc138d934fcbafc652b056f17009, type: 3}
   sonidoDisparo: {fileID: 8300000, guid: e86a4aa6a40648d49a8b687ab84ea181, type: 3}
-  sonidoPosesion: {fileID: 8300000, guid: dc3c60632f5c436799934b315482833b, type: 3}
+  sonidoEnergia: {fileID: 8300000, guid: dc3c60632f5c436799934b315482833b, type: 3}
+  sonidoMagiaZombi: {fileID: 8300000, guid: bf24e9edec374dfd8a69412e2f3b3e9d, type: 3}
 --- !u!1 &264824782384947507
 GameObject:
   m_ObjectHideFlags: 0

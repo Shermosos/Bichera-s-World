@@ -7268,8 +7268,8 @@ MonoBehaviour:
   rearRightModel: {fileID: 4227087175643940}
   moveAction: {fileID: 0}
   handbrakeAction: {fileID: 0}
-  motorForce: 1600
-  brakeForce: 3500
+  motorForce: 4300
+  brakeForce: 4800
   maxSteerAngle: 30
   velocidadMaxima: 30.555556
   ajustarAlSueloAlIniciar: 1

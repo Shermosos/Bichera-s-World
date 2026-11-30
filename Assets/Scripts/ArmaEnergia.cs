@@ -1,6 +1,7 @@
 using TMPro;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.Serialization;
 
 // Ponlo en el objeto "Armaç" (el vacío que contiene el Assault Rifle).
 // Se engancha solo a la cámara y dispara con el clic izquierdo.
@@ -33,7 +34,9 @@ public class ArmaEnergia : MonoBehaviour
     [Header("Sonidos")]
     [SerializeField] private AudioClip sonidoRecarga;
     [SerializeField] private AudioClip sonidoDisparo;
-    [SerializeField] private AudioClip sonidoPosesion;
+    [FormerlySerializedAs("sonidoPosesion")]
+    [SerializeField] private AudioClip sonidoEnergia;
+    [SerializeField] private AudioClip sonidoMagiaZombi;
 
     Transform jugador;
     private AudioSource audioArma;
@@ -218,9 +221,11 @@ public class ArmaEnergia : MonoBehaviour
             : CrearProyectil(origen, color);
         ProyectilEnergia pe = p.AddComponent<ProyectilEnergia>();
         int rondaPosesion = control ? gestorRondas.RondaActual : -1;
-        pe.Iniciar(dir, velocidadProyectil, alcance, color, jugador, rondaPosesion, zombi,
-            control ? sonidoPosesion : null);
-        if (!control)
+        AudioClip sonidoVuelo = zombi != null ? sonidoMagiaZombi : sonidoEnergia;
+        // Los dos clips tienen una entrada silenciosa o muy baja.
+        float inicioSonido = zombi != null ? 0.04f : 0.15f;
+        pe.Iniciar(dir, velocidadProyectil, alcance, color, jugador, rondaPosesion, zombi, sonidoVuelo, inicioSonido);
+        if (zombi == null)
             ReproducirSonido(sonidoDisparo);
 
         // Fogonazo
@@ -273,7 +278,7 @@ public class ProyectilEnergia : MonoBehaviour
     private AudioSource audioVuelo;
 
     public void Iniciar(Vector3 d, float v, float a, Color c, Transform ign, int ronda,
-        Transform zombi, AudioClip sonidoVuelo)
+        Transform zombi, AudioClip sonidoVuelo, float inicioSonido)
     {
         dir = d; velocidad = v; alcance = a; color = c; ignorar = ign;
         rondaPosesion = ronda;
@@ -286,8 +291,8 @@ public class ProyectilEnergia : MonoBehaviour
             audioVuelo.spatialBlend = 0f;
             audioVuelo.loop = true;
             audioVuelo.clip = sonidoVuelo;
-            // El archivo de electricidad empieza con 150 ms de silencio.
-            audioVuelo.timeSamples = Mathf.Min(Mathf.RoundToInt(sonidoVuelo.frequency * 0.15f), sonidoVuelo.samples - 1);
+            audioVuelo.timeSamples = Mathf.Min(Mathf.RoundToInt(sonidoVuelo.frequency * inicioSonido),
+                sonidoVuelo.samples - 1);
             audioVuelo.Play();
         }
     }

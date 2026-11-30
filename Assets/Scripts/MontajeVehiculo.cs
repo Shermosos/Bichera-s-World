@@ -10,6 +10,7 @@ public class MontajeVehiculo : MonoBehaviour
     [SerializeField] private Transform camaraConduccion;
     [SerializeField] private PlayerController jugador;
     [SerializeField] private TMP_Text aviso;
+    [SerializeField] private TMP_Text velocimetro;
     [SerializeField] private TMP_Text mira;
     [SerializeField, Min(0.5f)] private float distanciaMontaje = 3.2f;
     [SerializeField] private AudioClip sonidoPuerta;
@@ -29,6 +30,7 @@ public class MontajeVehiculo : MonoBehaviour
     private bool miraActiva;
     private bool cinematicoOriginal;
     private float salidaBloqueadaHasta;
+    private int velocidadMostrada;
 
     void Start()
     {
@@ -135,6 +137,12 @@ public class MontajeVehiculo : MonoBehaviour
         }
 
         camioneta.CambiarOcupacion(true, jugador.GetComponent<GestorEnemigos>());
+        if (velocimetro != null)
+        {
+            velocidadMostrada = -1;
+            velocimetro.enabled = true;
+            ActualizarVelocimetro();
+        }
         ActualizarPosicionConductor();
         return true;
     }
@@ -150,6 +158,8 @@ public class MontajeVehiculo : MonoBehaviour
 
         ocupada = false;
         camioneta.CambiarOcupacion(false);
+        if (velocimetro != null)
+            velocimetro.enabled = false;
         Quaternion rotacion = Quaternion.Euler(0f, transform.eulerAngles.y, 0f);
         jugador.transform.SetPositionAndRotation(posicion, rotacion);
         cuerpoJugador.position = posicion;
@@ -189,8 +199,22 @@ public class MontajeVehiculo : MonoBehaviour
 
     void LateUpdate()
     {
-        if (ocupada)
-            ActualizarPosicionConductor();
+        if (!ocupada)
+            return;
+
+        ActualizarPosicionConductor();
+        if (velocimetro != null)
+            ActualizarVelocimetro();
+    }
+
+    void ActualizarVelocimetro()
+    {
+        int velocidad = Mathf.RoundToInt(camioneta.VelocidadKmh);
+        if (velocidad == velocidadMostrada)
+            return;
+
+        velocidadMostrada = velocidad;
+        velocimetro.SetText("{0:0} km/h", velocidad);
     }
 
     void ActualizarPosicionConductor()
