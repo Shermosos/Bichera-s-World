@@ -1421,6 +1421,7 @@ MonoBehaviour:
   botonCreditos: {fileID: 35561498}
   volverAjustes: {fileID: 1051803819}
   volverCreditos: {fileID: 1163886315}
+  musicaMenu: {fileID: 8300000, guid: 9646beb601f9441386fd2ccf7810d6ec, type: 3}
 --- !u!1 &1616330411
 GameObject:
   m_ObjectHideFlags: 0

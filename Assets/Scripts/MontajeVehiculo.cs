@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -14,7 +15,9 @@ public class MontajeVehiculo : MonoBehaviour
     [SerializeField] private TMP_Text mira;
     [SerializeField, Min(0.5f)] private float distanciaMontaje = 3.2f;
     [SerializeField] private AudioClip sonidoPuerta;
+    [SerializeField] private AudioClip[] pistasRadio;
 
+    private static readonly List<MontajeVehiculo> vehiculos = new List<MontajeVehiculo>();
     private CarController camioneta;
     private CapsuleCollider capsula;
     private PrimeraPersona primeraPersona;
@@ -22,6 +25,9 @@ public class MontajeVehiculo : MonoBehaviour
     private ArmaEnergia arma;
     private Rigidbody cuerpoJugador;
     private AudioSource audioPuerta;
+    private AudioSource radio;
+    private GestorEnemigos gestorEnemigos;
+    private int pistaRadio;
     private float radioCapsula;
     private float alturaCapsula;
     private bool ocupada;
@@ -31,6 +37,20 @@ public class MontajeVehiculo : MonoBehaviour
     private bool cinematicoOriginal;
     private float salidaBloqueadaHasta;
     private int velocidadMostrada;
+
+    void OnEnable()
+    {
+        vehiculos.Add(this);
+    }
+
+    void OnDisable()
+    {
+        vehiculos.Remove(this);
+        if (ocupada)
+            ApagarRadio();
+        if (vehiculos.Count == 0 && aviso != null)
+            aviso.text = "";
+    }
 
     void Start()
     {
@@ -59,6 +79,16 @@ public class MontajeVehiculo : MonoBehaviour
 
         radioCapsula = capsula.radius;
         alturaCapsula = capsula.height;
+        gestorEnemigos = jugador.GetComponent<GestorEnemigos>();
+
+        if (pistasRadio != null && pistasRadio.Length > 0 && pistasRadio[0] != null)
+        {
+            radio = gameObject.AddComponent<AudioSource>();
+            radio.playOnAwake = false;
+            radio.loop = true;
+            radio.spatialBlend = 0f;
+            radio.volume = 0.35f;
+        }
 
         if (sonidoPuerta != null)
         {
@@ -72,15 +102,45 @@ public class MontajeVehiculo : MonoBehaviour
 
     void Update()
     {
-        if (Time.timeScale == 0f)
+        if (Time.timeScale == 0f || vehiculos[0] != this)
             return;
 
-        bool cerca = jugador.isActiveAndEnabled && jugador.ZombiControlado == null &&
-            (jugador.transform.position - asiento.position).sqrMagnitude <= distanciaMontaje * distanciaMontaje;
+        MontajeVehiculo vehiculo = SeleccionarVehiculo();
+        string mensaje = vehiculo != null ? vehiculo.GestionarInteraccion() : "";
+        if (aviso != null && aviso.text != mensaje)
+            aviso.text = mensaje;
+    }
+
+    private MontajeVehiculo SeleccionarVehiculo()
+    {
+        MontajeVehiculo cercano = null;
+        float mejorDistancia = float.PositiveInfinity;
+        foreach (MontajeVehiculo vehiculo in vehiculos)
+        {
+            if (vehiculo.ocupada)
+                return vehiculo;
+
+            if (vehiculo.jugador != jugador || !jugador.isActiveAndEnabled || jugador.ZombiControlado != null)
+                continue;
+
+            float distancia = (jugador.transform.position - vehiculo.asiento.position).sqrMagnitude;
+            if (distancia <= vehiculo.distanciaMontaje * vehiculo.distanciaMontaje && distancia < mejorDistancia)
+            {
+                cercano = vehiculo;
+                mejorDistancia = distancia;
+            }
+        }
+
+        return cercano;
+    }
+
+    private string GestionarInteraccion()
+    {
         string mensaje = ocupada
             ? Time.time < salidaBloqueadaHasta ? "Sin espacio para bajar" : "G · Bajar"
-            : cerca ? "G · Montar" : "";
-        if ((ocupada || cerca) && Keyboard.current?.gKey.wasPressedThisFrame == true)
+            : "G · Montar";
+        Keyboard teclado = Keyboard.current;
+        if (teclado?.gKey.wasPressedThisFrame == true)
         {
             if (ocupada)
             {
@@ -95,9 +155,35 @@ public class MontajeVehiculo : MonoBehaviour
             else if (Montar())
                 mensaje = "G · Bajar";
         }
+        else if (ocupada && radio != null && teclado?.rKey.wasPressedThisFrame == true)
+        {
+            pistaRadio = (pistaRadio + 1) % pistasRadio.Length;
+            ReproducirRadio();
+        }
 
-        if (aviso != null && aviso.text != mensaje)
-            aviso.text = mensaje;
+        if (ocupada && radio != null && radio.clip != null)
+            mensaje += $"\nR · Cambiar radio · {radio.clip.name}";
+
+        return mensaje;
+    }
+
+    private void ReproducirRadio()
+    {
+        if (radio == null)
+            return;
+
+        radio.clip = pistasRadio[pistaRadio];
+        radio.Play();
+        gestorEnemigos?.CambiarRadioVehiculo(true);
+    }
+
+    private void ApagarRadio()
+    {
+        if (radio == null)
+            return;
+
+        radio.Stop();
+        gestorEnemigos?.CambiarRadioVehiculo(false);
     }
 
     bool Montar()
@@ -128,15 +214,18 @@ public class MontajeVehiculo : MonoBehaviour
         if (arma != null)
         {
             armaActiva = arma.gameObject.activeSelf;
+            arma.MostrarContadorBalas(false);
             arma.gameObject.SetActive(false);
         }
+        gestorEnemigos?.MostrarContadorPosesion(false);
         if (mira != null)
         {
             miraActiva = mira.enabled;
             mira.enabled = false;
         }
 
-        camioneta.CambiarOcupacion(true, jugador.GetComponent<GestorEnemigos>());
+        camioneta.CambiarOcupacion(true, gestorEnemigos);
+        ReproducirRadio();
         if (velocimetro != null)
         {
             velocidadMostrada = -1;
@@ -158,6 +247,7 @@ public class MontajeVehiculo : MonoBehaviour
 
         ocupada = false;
         camioneta.CambiarOcupacion(false);
+        ApagarRadio();
         if (velocimetro != null)
             velocimetro.enabled = false;
         Quaternion rotacion = Quaternion.Euler(0f, transform.eulerAngles.y, 0f);
@@ -173,7 +263,11 @@ public class MontajeVehiculo : MonoBehaviour
         if (salto != null)
             salto.enabled = saltoActivo;
         if (arma != null)
+        {
             arma.gameObject.SetActive(armaActiva);
+            arma.MostrarContadorBalas(true);
+        }
+        gestorEnemigos?.MostrarContadorPosesion(true);
         if (mira != null)
             mira.enabled = miraActiva;
 

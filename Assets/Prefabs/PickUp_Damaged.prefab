@@ -7295,6 +7295,10 @@ MonoBehaviour:
   mira: {fileID: 0}
   distanciaMontaje: 3.2
   sonidoPuerta: {fileID: 8300000, guid: 734df9b0e0c64bda8845125509255e3b, type: 3}
+  pistasRadio:
+  - {fileID: 8300000, guid: 664669ae2abf49b89c029a3752222cad, type: 3}
+  - {fileID: 8300000, guid: 7a40d2e9bc284e12848be71df823353f, type: 3}
+  - {fileID: 8300000, guid: b0e8123c2a70430bb13ada0b4f248e66, type: 3}
 --- !u!1 &8991000000000000005
 GameObject:
   m_ObjectHideFlags: 0

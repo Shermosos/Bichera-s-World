@@ -16,6 +16,7 @@ public class MenuPrincipal : MonoBehaviour
     public GameObject botonCreditos;
     [SerializeField] private GameObject volverAjustes;
     [SerializeField] private GameObject volverCreditos;
+    [SerializeField] private AudioClip musicaMenu;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     private static void ReiniciarEstadoDeInicio()
@@ -42,6 +43,17 @@ public class MenuPrincipal : MonoBehaviour
         AudioListener.pause = false;
         Cursor.lockState = CursorLockMode.None;
         Cursor.visible = true;
+        if (musicaMenu != null)
+        {
+            AudioSource audioMenu = gameObject.AddComponent<AudioSource>();
+            audioMenu.playOnAwake = false;
+            audioMenu.spatialBlend = 0f;
+            audioMenu.loop = true;
+            audioMenu.volume = 0.35f;
+            audioMenu.clip = musicaMenu;
+            audioMenu.Play();
+        }
+
         if (abrirCreditosAlCargar)
         {
             abrirCreditosAlCargar = false;

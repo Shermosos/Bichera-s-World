@@ -6,6 +6,8 @@ using UnityEngine.SceneManagement;
 
 public class GestorEnemigos : MonoBehaviour
 {
+    private const float VolumenMusicaPartida = 0.25f;
+
     [Header("Referencias")]
     public GameObject enemigoPrefab;
     [SerializeField] private GameObject enemigoAlternativo;
@@ -114,7 +116,7 @@ public class GestorEnemigos : MonoBehaviour
             audioMusica.playOnAwake = false;
             audioMusica.spatialBlend = 0f;
             audioMusica.loop = true;
-            audioMusica.volume = 0.25f;
+            audioMusica.volume = VolumenMusicaPartida;
             audioMusica.clip = musicaShooter;
             audioMusica.Play();
         }
@@ -187,6 +189,18 @@ public class GestorEnemigos : MonoBehaviour
             ActualizarEstadoRonda();
 
         Perseguir();
+    }
+
+    public void CambiarRadioVehiculo(bool activa)
+    {
+        if (audioMusica != null)
+            audioMusica.volume = activa ? 0f : VolumenMusicaPartida;
+    }
+
+    public void MostrarContadorPosesion(bool visible)
+    {
+        if (contadorPosesion != null)
+            contadorPosesion.enabled = visible;
     }
 
     void ReproducirVictoria()

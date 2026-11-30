@@ -198,6 +198,12 @@ public class ArmaEnergia : MonoBehaviour
         contadorBalas.text = $"Balas {balas}  ·  {estado}";
     }
 
+    public void MostrarContadorBalas(bool visible)
+    {
+        if (contadorBalas != null)
+            contadorBalas.enabled = visible;
+    }
+
     void Disparar(bool control, Transform zombi = null)
     {
         Color color = zombi != null ? Color.black : control ? colorControl : colorEnergia;
