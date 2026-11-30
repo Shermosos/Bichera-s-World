@@ -347,6 +347,8 @@ public class ProyectilEnergia : MonoBehaviour
 
     void Impacto(RaycastHit hit)
     {
+        hit.collider.GetComponentInParent<AlarmaVehiculo>()?.Activar();
+
         if (rondaPosesion >= 0)
             ControlarZombi(hit.collider.transform);
         else

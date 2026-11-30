@@ -12,6 +12,7 @@ GameObject:
   - component: {fileID: 3300000}
   - component: {fileID: 2300000}
   - component: {fileID: 6500000}
+  - component: {fileID: 11400000}
   m_Layer: 0
   m_Name: Camioneta oxidada
   m_TagString: Untagged
@@ -112,3 +113,18 @@ BoxCollider:
   serializedVersion: 3
   m_Size: {x: 1.76988, y: 1.69061, z: 4.27162}
   m_Center: {x: 0, y: 0.84530502, z: 0}
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 100000}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: fff352ff6860492fb0578c3cd0e2e268, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: Assembly-CSharp::AlarmaVehiculo
+  sirena: {fileID: 8300000, guid: 7c1e5766c20240d6be80cf1095468ec4, type: 3}
+  duracion: 10
+  radioAtraccion: 30

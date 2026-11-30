@@ -593,8 +593,14 @@ public class GestorEnemigos : MonoBehaviour
                 }
             }
 
+            if (AlarmaVehiculo.BuscarObjetivo(t.position, out Vector3 objetivoAlarma))
+            {
+                direccion = objetivoAlarma - t.position;
+                direccion.y = 0f;
+                distancia = direccion.magnitude;
+            }
             // Fuera del alcance: da vueltas en círculo
-            if (controlado == null && rondas.Length == 0 && distancia > distanciaDeteccion)
+            else if (controlado == null && rondas.Length == 0 && distancia > distanciaDeteccion)
             {
                 if (e.persiguiendo)
                 {

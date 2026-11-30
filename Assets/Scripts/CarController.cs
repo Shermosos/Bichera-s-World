@@ -234,6 +234,9 @@ public class CarController : MonoBehaviour
 
     private void OnCollisionEnter(Collision collision)
     {
+        if (ocupado)
+            collision.collider.GetComponentInParent<AlarmaVehiculo>()?.Activar();
+
         ComprobarAtropello(collision);
     }
 
