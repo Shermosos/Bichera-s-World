@@ -23,10 +23,18 @@ public class PlayerController : MonoBehaviour
     public Slider barraResistencia;
     public Image rellenoBarra;
 
+    [Header("Animación")]
+    [SerializeField] private Animator animador;
+
+    private static readonly int Reposo = Animator.StringToHash("Base Layer.Idle");
+    private static readonly int Caminar = Animator.StringToHash("Base Layer.Walking Left Turn");
+    private static readonly int Correr = Animator.StringToHash("Base Layer.Fast Run");
+
     private CapsuleCollider capsula;
     private float alturaOriginal;
     private Vector3 centroOriginal;
     private bool agotado = false;
+    private int estadoAnimacion;
 
     void Start()
     {
@@ -51,25 +59,29 @@ public class PlayerController : MonoBehaviour
 
     void Update()
     {
-        if (Keyboard.current == null)
+        Keyboard teclado = Keyboard.current;
+        if (teclado == null)
+        {
+            ActualizarAnimacion(Reposo);
             return;
+        }
 
         // Leer movimiento WASD
         float x = 0f;
         float z = 0f;
 
-        if (Keyboard.current.wKey.isPressed) z++;
-        if (Keyboard.current.sKey.isPressed) z--;
-        if (Keyboard.current.aKey.isPressed) x--;
-        if (Keyboard.current.dKey.isPressed) x++;
+        if (teclado.wKey.isPressed) z++;
+        if (teclado.sKey.isPressed) z--;
+        if (teclado.aKey.isPressed) x--;
+        if (teclado.dKey.isPressed) x++;
 
         Vector3 movimiento =
             new Vector3(x, 0f, z).normalized;
 
         // Solo correr si te estás moviendo
-        bool quiereCorrer =
-            Keyboard.current.leftShiftKey.isPressed &&
-            movimiento.sqrMagnitude > 0f;
+        bool enMovimiento = movimiento.sqrMagnitude > 0f;
+        bool quiereCorrer = enMovimiento &&
+            (teclado.leftShiftKey.isPressed || teclado.rightShiftKey.isPressed);
 
         // Consumir o recuperar resistencia
         if (quiereCorrer && !agotado)
@@ -97,6 +109,8 @@ public class PlayerController : MonoBehaviour
 
         bool corriendo = quiereCorrer && !agotado;
 
+        ActualizarAnimacion(corriendo ? Correr : enMovimiento ? Caminar : Reposo);
+
         float velocidadActual = corriendo
             ? velocidadAcelerada
             : velocidad;
@@ -109,7 +123,7 @@ public class PlayerController : MonoBehaviour
 
         // Agacharse con Ctrl
         bool agachado =
-            Keyboard.current.leftCtrlKey.isPressed;
+            teclado.leftCtrlKey.isPressed;
 
         if (agachado)
         {
@@ -132,6 +146,15 @@ public class PlayerController : MonoBehaviour
 
         // Actualizar interfaz cada fotograma
         ActualizarBarra();
+    }
+
+    private void ActualizarAnimacion(int estado)
+    {
+        if (animador == null || estadoAnimacion == estado)
+            return;
+
+        animador.CrossFadeInFixedTime(estado, 0.12f);
+        estadoAnimacion = estado;
     }
 
     void ActualizarBarra()

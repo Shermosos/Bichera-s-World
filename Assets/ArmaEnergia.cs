@@ -1,4 +1,5 @@
 using System.Linq;
+using TMPro;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -22,8 +23,15 @@ public class ArmaEnergia : MonoBehaviour
     public Color colorEnergia = new Color(0.2f, 0.9f, 1f, 1f);
     public GameObject proyectilPrefab;        // Opcional: si lo dejas vacío se crea uno de energía
 
+    [Header("Munición")]
+    [SerializeField, Min(1)] private int capacidadCargador = 30;
+    [SerializeField, Min(0.1f)] private float duracionRecarga = 0.9f;
+    [SerializeField] private TMP_Text contadorBalas;
+
     Transform jugador;
     float siguienteDisparo;
+    private int balas;
+    private float tiempoRecargaRestante;
     static Material matEnergia;
 
     void Awake()
@@ -46,15 +54,60 @@ public class ArmaEnergia : MonoBehaviour
         transform.localPosition = posicion;
         transform.localRotation = Quaternion.Euler(rotacion);
         transform.localScale = Vector3.one * escala;
+
+        balas = capacidadCargador;
+        ActualizarContador();
     }
 
     void Update()
     {
-        if (Mouse.current != null && Mouse.current.leftButton.isPressed && Time.time >= siguienteDisparo)
+        if (tiempoRecargaRestante > 0f)
+        {
+            ActualizarRecarga();
+            return;
+        }
+
+        if (balas < capacidadCargador && Keyboard.current?.uKey.wasPressedThisFrame == true)
+        {
+            tiempoRecargaRestante = duracionRecarga;
+            ActualizarContador();
+            return;
+        }
+
+        if (balas > 0 && Mouse.current != null && Mouse.current.leftButton.isPressed && Time.time >= siguienteDisparo)
         {
             siguienteDisparo = Time.time + cadencia;
             Disparar();
+            balas--;
+            ActualizarContador();
         }
+    }
+
+    private void ActualizarRecarga()
+    {
+        tiempoRecargaRestante = Mathf.Max(0f, tiempoRecargaRestante - Time.deltaTime);
+        if (tiempoRecargaRestante == 0f)
+        {
+            transform.localPosition = posicion;
+            transform.localRotation = Quaternion.Euler(rotacion);
+            balas = capacidadCargador;
+            ActualizarContador();
+            return;
+        }
+
+        float movimiento = Mathf.Sin(Mathf.PI * tiempoRecargaRestante / duracionRecarga);
+        transform.localPosition = posicion + new Vector3(0.025f, -0.09f, -0.06f) * movimiento;
+        transform.localRotation = Quaternion.Euler(rotacion) *
+            Quaternion.Euler(new Vector3(18f, -10f, 12f) * movimiento);
+    }
+
+    private void ActualizarContador()
+    {
+        if (contadorBalas == null)
+            return;
+
+        string estado = tiempoRecargaRestante > 0f ? "Recargando" : "Reserva ilimitada";
+        contadorBalas.text = $"Balas {balas}  ·  {estado}";
     }
 
     void Disparar()
