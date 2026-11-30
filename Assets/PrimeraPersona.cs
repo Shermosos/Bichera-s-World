@@ -1,6 +1,7 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
 
+[DefaultExecutionOrder(-10)]
 public class PrimeraPersona : MonoBehaviour
 {
     public Transform camara;
@@ -8,12 +9,17 @@ public class PrimeraPersona : MonoBehaviour
     [SerializeField] private CapsuleCollider capsulaCamara;
 
     private float rotacionX = 0f;
+    private float rotacionXZombi;
+    private float alturaOjosZombi;
+    private Transform zombiCamara;
+    private PlayerController jugador;
     private Vector3 offsetCamara;
     private float parteSuperiorCapsula;
 
     void Start()
     {
         Cursor.lockState = CursorLockMode.Locked;
+        jugador = GetComponent<PlayerController>();
 
         if (capsulaCamara != null)
         {
@@ -24,22 +30,37 @@ public class PrimeraPersona : MonoBehaviour
 
     void Update()
     {
+        ActualizarObjetivoCamara();
         if (Mouse.current == null)
             return;
 
         float ratonX = Mouse.current.delta.x.ReadValue() * sensibilidad;
         float ratonY = Mouse.current.delta.y.ReadValue() * sensibilidad;
 
+        if (zombiCamara != null)
+        {
+            zombiCamara.Rotate(Vector3.up * ratonX, Space.World);
+            rotacionXZombi = Mathf.Clamp(rotacionXZombi - ratonY, -85f, 85f);
+            return;
+        }
+
         transform.Rotate(Vector3.up * ratonX);
 
         rotacionX -= ratonY;
         rotacionX = Mathf.Clamp(rotacionX, -90f, 90f);
-
-        camara.rotation = Quaternion.Euler(rotacionX, transform.eulerAngles.y, 0f);
     }
 
     void LateUpdate()
     {
+        ActualizarObjetivoCamara();
+        if (zombiCamara != null)
+        {
+            Vector3 ojos = zombiCamara.position + Vector3.up * alturaOjosZombi + zombiCamara.forward * 0.38f;
+            camara.SetPositionAndRotation(ojos, Quaternion.Euler(rotacionXZombi, zombiCamara.eulerAngles.y, 0f));
+            return;
+        }
+
+        camara.rotation = Quaternion.Euler(rotacionX, transform.eulerAngles.y, 0f);
         if (capsulaCamara == null)
         {
             camara.position = transform.position;
@@ -49,5 +70,35 @@ public class PrimeraPersona : MonoBehaviour
         Vector3 posicion = offsetCamara;
         posicion.y += capsulaCamara.center.y + capsulaCamara.height / 2f - parteSuperiorCapsula;
         camara.position = transform.TransformPoint(posicion);
+    }
+
+    private void ActualizarObjetivoCamara()
+    {
+        Transform objetivo = jugador != null ? jugador.ZombiControlado : null;
+        if (objetivo == zombiCamara)
+            return;
+
+        zombiCamara = objetivo;
+        rotacionXZombi = 0f;
+        if (zombiCamara == null)
+            return;
+
+        float altura = zombiCamara.position.y + 1.6f;
+        Animator animadorZombi = zombiCamara.GetComponentInChildren<Animator>();
+        if (animadorZombi != null && animadorZombi.avatar != null &&
+            animadorZombi.avatar.isValid && animadorZombi.isHuman)
+        {
+            Transform cabeza = animadorZombi.GetBoneTransform(HumanBodyBones.Head);
+            if (cabeza != null)
+                altura = cabeza.position.y + 0.1f;
+        }
+        else
+        {
+            Renderer cuerpo = zombiCamara.GetComponentInChildren<SkinnedMeshRenderer>();
+            if (cuerpo != null)
+                altura = cuerpo.bounds.max.y - 0.12f;
+        }
+
+        alturaOjosZombi = altura - zombiCamara.position.y;
     }
 }

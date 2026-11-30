@@ -1,16 +1,27 @@
 using System.Collections.Generic;
-using System.Linq;
+using TMPro;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
 public class GestorEnemigos : MonoBehaviour
 {
     [Header("Referencias")]
-    public Camera cam;
     public GameObject enemigoPrefab;
+    [SerializeField] private GameObject enemigoAlternativo;
 
-    [Header("Aparición en la carretera")]
+    [System.Serializable]
+    private struct Ronda
+    {
+        [Min(1)] public int cantidad;
+    }
+
+    [Header("Rondas")]
+    [SerializeField] private Ronda[] rondas = System.Array.Empty<Ronda>();
+    [SerializeField] private TMP_Text estadoRonda;
+
+    [Header("Aparición")]
     public int cantidad = 12;
+    public float radioMaximo = 45f;
     public Transform carretera;                                  // Arrastra aquí RoadSystem (opcional)
     public Vector3 ejeCarretera = new Vector3(1f, 0f, 0f);       // Dirección de la carretera: (1,0,0)=X, (0,0,1)=Z
     public float anchoCarretera = 6f;                            // Ancho útil donde pueden aparecer
@@ -32,17 +43,10 @@ public class GestorEnemigos : MonoBehaviour
     public bool reiniciarAlTocar = true;
     public float distanciaContacto = 1.3f;
 
-    [Header("Apuntado")]
-    public float distanciaApuntado = 40f;
-    public Color colorResaltado = new Color(1f, 0f, 0f, 0.4f);
-    public float escalaResaltado = 1.1f;
-
     class Enemigo
     {
         public GameObject cuerpo;
-        public GameObject resaltado;
 
-        // Patrulla en círculos
         public bool persiguiendo;
         public Vector3 centro;
         public float radio;
@@ -51,12 +55,15 @@ public class GestorEnemigos : MonoBehaviour
     }
 
     private readonly List<Enemigo> enemigos = new List<Enemigo>();
-    private Enemigo objetivoActual;
-    private Material materialResaltado;
+    private PlayerController jugador;
+    private int rondaActual;
+    private int pendientesAparicion;
+    private float siguienteIntento;
+    private bool iniciado;
 
     void Start()
     {
-        if (cam == null) cam = Camera.main;
+        jugador = GetComponent<PlayerController>();
 
         if (enemigoPrefab == null)
         {
@@ -64,54 +71,104 @@ public class GestorEnemigos : MonoBehaviour
             return;
         }
 
-        materialResaltado = new Material(Shader.Find("Sprites/Default"));
-        materialResaltado.color = colorResaltado;
-
-        for (int i = 0; i < cantidad; i++)
-            CrearEnemigo(PosicionEnCarretera(i));
+        iniciado = true;
+        pendientesAparicion = rondas.Length == 0 ? cantidad : rondas[0].cantidad;
+        GenerarPendientes();
+        ActualizarEstadoRonda();
     }
 
     void Update()
     {
+        if (!iniciado)
+            return;
+
+        if (enemigos.RemoveAll(e => e.cuerpo == null) > 0)
+            ActualizarEstadoRonda();
+
+        if (pendientesAparicion > 0 && Time.time >= siguienteIntento)
+            GenerarPendientes();
+
+        if (rondas.Length > 0 && rondaActual < rondas.Length &&
+            pendientesAparicion == 0 && enemigos.Count == 0 && Time.deltaTime > 0f)
+        {
+            rondaActual++;
+            if (rondaActual < rondas.Length)
+            {
+                pendientesAparicion = rondas[rondaActual].cantidad;
+                GenerarPendientes();
+            }
+            ActualizarEstadoRonda();
+        }
+
         Perseguir();
-        Apuntar();
+    }
+
+    void GenerarPendientes()
+    {
+        while (pendientesAparicion > 0 && BuscarPosicionInicial(out Vector3 posicion))
+        {
+            CrearEnemigo(posicion);
+            pendientesAparicion--;
+            Physics.SyncTransforms();
+        }
+
+        siguienteIntento = Time.time + 0.5f;
+    }
+
+    void ActualizarEstadoRonda()
+    {
+        if (estadoRonda == null || rondas.Length == 0)
+            return;
+
+        estadoRonda.text = rondaActual < rondas.Length
+            ? $"Ronda {rondaActual + 1}/{rondas.Length}  ·  Zombis restantes: {enemigos.Count + pendientesAparicion}"
+            : "Todas las rondas completadas";
     }
 
     // ---------- APARICIÓN ----------
 
-    // Reparte los enemigos a ambos lados del jugador, siguiendo el eje de la carretera
-    Vector3 PosicionEnCarretera(int indice)
+    bool BuscarPosicionInicial(out Vector3 posicion)
     {
-        Vector3 eje = ejeCarretera; eje.y = 0f; eje.Normalize();
+        Vector3 eje = new Vector3(ejeCarretera.x, 0f, ejeCarretera.z).normalized;
         Vector3 lateral = new Vector3(-eje.z, 0f, eje.x);
-        Vector3 p = transform.position;
+        Vector3 origenJugador = transform.position;
+        float distanciaMinima = Mathf.Max(0f, distanciaMinimaJugador);
 
-        for (int intento = 0; intento < 30; intento++)
+        for (int intento = 0; intento < 60; intento++)
         {
-            float t = (indice + Random.value) / Mathf.Max(1, cantidad);
-            float along = Mathf.Lerp(distanciaMinimaJugador, distanciaMaximaEje, t) * (indice % 2 == 0 ? 1f : -1f);
-            p = transform.position + eje * along + lateral * Random.Range(-anchoCarretera / 2f, anchoCarretera / 2f);
-            if (EsCarretera(p)) return p;
+            Vector3 punto = origenJugador;
+            if (carretera == null)
+            {
+                float angulo = Random.Range(0f, 2f * Mathf.PI);
+                float maximo = Mathf.Max(distanciaMinima, radioMaximo);
+                float distancia = Mathf.Sqrt(Random.Range(distanciaMinima * distanciaMinima, maximo * maximo));
+                punto += new Vector3(Mathf.Cos(angulo), 0f, Mathf.Sin(angulo)) * distancia;
+            }
+            else
+            {
+                float distancia = Random.Range(distanciaMinima, Mathf.Max(distanciaMinima, distanciaMaximaEje));
+                float sentido = Random.value < 0.5f ? -1f : 1f;
+                punto += eje * (distancia * sentido) + lateral * Random.Range(-anchoCarretera / 2f, anchoCarretera / 2f);
+            }
+
+            Vector3 origenRayo = punto + Vector3.up * 5f;
+            if (!Physics.Raycast(origenRayo, Vector3.down, out RaycastHit hit, 25f, ~0, QueryTriggerInteraction.Ignore))
+                continue;
+
+            if (hit.normal.y < 0.7f || (carretera != null && !hit.collider.transform.IsChildOf(carretera)))
+                continue;
+
+            Vector3 baseCuerpo = hit.point + Vector3.up * 0.45f;
+            Vector3 cabeza = hit.point + Vector3.up * 1.55f;
+            if (Physics.CheckCapsule(baseCuerpo, cabeza, 0.35f, ~0, QueryTriggerInteraction.Ignore))
+                continue;
+
+            posicion = hit.point;
+            return true;
         }
-        return p;
-    }
 
-    bool EsCarretera(Vector3 pos)
-    {
-        if (carretera == null) return true;
-        Vector3 origen = new Vector3(pos.x, transform.position.y + 20f, pos.z);
-        if (Physics.Raycast(origen, Vector3.down, out RaycastHit hit, 200f))
-            return hit.collider.transform.IsChildOf(carretera);
+        posicion = default;
         return false;
-    }
-
-    float BuscarSuelo(Vector3 posicion)
-    {
-        Vector3 origen = new Vector3(posicion.x, transform.position.y + 5f, posicion.z);
-        if (Physics.Raycast(origen, Vector3.down, out RaycastHit hit, 100f))
-            return hit.point.y;
-
-        return transform.position.y - 1f;
     }
 
     Bounds CalcularBounds(GameObject obj)
@@ -128,15 +185,15 @@ public class GestorEnemigos : MonoBehaviour
 
     void CrearEnemigo(Vector3 posicion)
     {
-        float sueloY = BuscarSuelo(posicion);
-
-        GameObject cuerpo = Instantiate(enemigoPrefab, posicion, Quaternion.identity);
+        GameObject prefab = enemigoAlternativo != null && Random.value < 0.2f
+            ? enemigoAlternativo : enemigoPrefab;
+        GameObject cuerpo = Instantiate(prefab, posicion, Quaternion.identity);
         cuerpo.name = "Enemigo";
 
         Bounds b = CalcularBounds(cuerpo);
-        float desplazamiento = sueloY - b.min.y;
-        cuerpo.transform.position += Vector3.up * desplazamiento;
-        b.center += Vector3.up * desplazamiento;
+        Vector3 desplazamiento = Vector3.up * (posicion.y - b.min.y);
+        cuerpo.transform.position += desplazamiento;
+        b.center += desplazamiento;
 
         Rigidbody rb = cuerpo.GetComponent<Rigidbody>();
         if (rb != null) rb.isKinematic = true;
@@ -149,29 +206,9 @@ public class GestorEnemigos : MonoBehaviour
             bc.size = new Vector3(b.size.x / s.x, b.size.y / s.y, b.size.z / s.z);
         }
 
-        GameObject resaltado = GameObject.CreatePrimitive(PrimitiveType.Cube);
-        resaltado.name = "Resaltado";
-        Destroy(resaltado.GetComponent<Collider>());
-        resaltado.transform.SetParent(cuerpo.transform, false);
-
-        Vector3 escalaPadre = cuerpo.transform.lossyScale;
-        resaltado.transform.localPosition = cuerpo.transform.InverseTransformPoint(b.center);
-        resaltado.transform.localRotation = Quaternion.identity;
-        resaltado.transform.localScale = new Vector3(
-            b.size.x * escalaResaltado / escalaPadre.x,
-            b.size.y * escalaResaltado / escalaPadre.y,
-            b.size.z * escalaResaltado / escalaPadre.z);
-
-        MeshRenderer mr = resaltado.GetComponent<MeshRenderer>();
-        mr.sharedMaterial = materialResaltado;
-        mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-        mr.receiveShadows = false;
-
-        resaltado.SetActive(false);
-
         cuerpo.transform.rotation = Quaternion.Euler(0f, Random.Range(0f, 360f), 0f);
 
-        Enemigo nuevoEnemigo = new Enemigo { cuerpo = cuerpo, resaltado = resaltado };
+        Enemigo nuevoEnemigo = new Enemigo { cuerpo = cuerpo };
         IniciarPatrulla(nuevoEnemigo);
         enemigos.Add(nuevoEnemigo);
     }
@@ -180,13 +217,27 @@ public class GestorEnemigos : MonoBehaviour
 
     public bool Eliminar(Transform golpeado)
     {
-        Enemigo e = enemigos.Find(x => x.cuerpo != null && golpeado.IsChildOf(x.cuerpo.transform));
+        Enemigo e = BuscarEnemigo(golpeado);
         if (e == null) return false;
 
-        if (objetivoActual == e) objetivoActual = null;
-        Destroy(e.cuerpo);
+        if (jugador != null && jugador.ZombiControlado == e.cuerpo.transform)
+            jugador.ControlarZombi(null);
+
         enemigos.Remove(e);
+        e.cuerpo.SetActive(false);
+        Destroy(e.cuerpo);
+        ActualizarEstadoRonda();
         return true;
+    }
+
+    Enemigo BuscarEnemigo(Transform golpeado)
+    {
+        return enemigos.Find(e => e.cuerpo != null && golpeado.IsChildOf(e.cuerpo.transform));
+    }
+
+    public Transform ObtenerZombi(Transform golpeado)
+    {
+        return BuscarEnemigo(golpeado)?.cuerpo.transform;
     }
 
     // ---------- PERSECUCIÓN ----------
@@ -197,6 +248,11 @@ public class GestorEnemigos : MonoBehaviour
         {
             if (e.cuerpo == null) continue;
             Transform t = e.cuerpo.transform;
+            if (jugador != null && jugador.ZombiControlado == t)
+            {
+                e.persiguiendo = true;
+                continue;
+            }
 
             Vector3 direccion = transform.position - t.position;
             direccion.y = 0f;
@@ -268,38 +324,5 @@ public class GestorEnemigos : MonoBehaviour
 
         t.position = destino;
         t.rotation = Quaternion.Slerp(t.rotation, Quaternion.LookRotation(tangente), velocidadGiro * Time.deltaTime);
-    }
-
-    // ---------- APUNTADO ----------
-
-    void Apuntar()
-    {
-        if (cam == null) return;
-
-        Enemigo nuevo = null;
-
-        // Ignora al propio jugador (cápsula y arma) para que no tape el rayo
-        RaycastHit[] hits = Physics.RaycastAll(cam.transform.position, cam.transform.forward,
-            distanciaApuntado, ~0, QueryTriggerInteraction.Ignore)
-            .OrderBy(h => h.distance).ToArray();
-
-        foreach (RaycastHit hit in hits)
-        {
-            Transform golpeado = hit.collider.transform;
-            if (golpeado.IsChildOf(transform)) continue;
-            nuevo = enemigos.Find(e => e.cuerpo != null && golpeado.IsChildOf(e.cuerpo.transform));
-            break;
-        }
-
-        if (nuevo != objetivoActual)
-        {
-            if (objetivoActual != null && objetivoActual.resaltado != null)
-                objetivoActual.resaltado.SetActive(false);
-
-            if (nuevo != null)
-                nuevo.resaltado.SetActive(true);
-
-            objetivoActual = nuevo;
-        }
     }
 }

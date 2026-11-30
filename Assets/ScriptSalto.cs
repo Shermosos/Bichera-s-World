@@ -17,6 +17,7 @@ public class ScriptSalto : MonoBehaviour
 
     Rigidbody rb;
     Collider col;
+    PlayerController jugador;
     bool enSuelo;
     bool enPared;
     Vector3 normalPared;
@@ -25,6 +26,7 @@ public class ScriptSalto : MonoBehaviour
     {
         col = GetComponent<Collider>();
         rb = GetComponent<Rigidbody>();
+        jugador = GetComponent<PlayerController>();
 
         if (rb == null)
         {
@@ -36,7 +38,8 @@ public class ScriptSalto : MonoBehaviour
 
     void Update()
     {
-        if (Keyboard.current == null || rb == null) return;
+        if (Keyboard.current == null || rb == null ||
+            (jugador != null && jugador.ZombiControlado != null)) return;
         if (!Keyboard.current.spaceKey.wasPressedThisFrame) return;
 
         ComprobarContactos();

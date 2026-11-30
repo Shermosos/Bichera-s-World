@@ -5,6 +5,7 @@ using UnityEngine.InputSystem;
 
 // Ponlo en el objeto "Armaç" (el vacío que contiene el Assault Rifle).
 // Se engancha solo a la cámara y dispara con el clic izquierdo.
+[DefaultExecutionOrder(10)]
 public class ArmaEnergia : MonoBehaviour
 {
     [Header("Referencias")]
@@ -12,7 +13,7 @@ public class ArmaEnergia : MonoBehaviour
     public Transform puntoDisparo;            // Opcional: punta del cañón
 
     [Header("Posición en pantalla (relativa a la cámara)")]
-    public Vector3 posicion = new Vector3(0.3f, -0.3f, 0.6f);
+    public Vector3 posicion = new Vector3(0.3f, -0.4f, 0.8f);
     public Vector3 rotacion = Vector3.zero;   // Prueba Y = 90 o -90 si apunta de lado
     public float escala = 1f;
 
@@ -21,22 +22,30 @@ public class ArmaEnergia : MonoBehaviour
     public float velocidadProyectil = 60f;
     public float alcance = 100f;
     public Color colorEnergia = new Color(0.2f, 0.9f, 1f, 1f);
+    [SerializeField] private Color colorControl = new Color(0.74f, 0.2f, 1f, 1f);
     public GameObject proyectilPrefab;        // Opcional: si lo dejas vacío se crea uno de energía
 
     [Header("Munición")]
     [SerializeField, Min(1)] private int capacidadCargador = 30;
     [SerializeField, Min(0.1f)] private float duracionRecarga = 0.9f;
     [SerializeField] private TMP_Text contadorBalas;
+    [SerializeField] private TMP_Text temporizadorControl;
 
     Transform jugador;
+    private PlayerController controlador;
+    private Renderer[] renderizadoresArma;
+    private bool rifleOculto;
     float siguienteDisparo;
     private int balas;
+    private int segundosControlMostrados;
     private float tiempoRecargaRestante;
     static Material matEnergia;
 
     void Awake()
     {
         jugador = transform.root;             // El jugador (Capsule) antes de mover el arma
+        controlador = jugador.GetComponent<PlayerController>();
+        renderizadoresArma = GetComponentsInChildren<Renderer>(true);
     }
 
     void Start()
@@ -59,8 +68,37 @@ public class ArmaEnergia : MonoBehaviour
         ActualizarContador();
     }
 
-    void Update()
+    void LateUpdate()
     {
+        Transform zombi = controlador != null ? controlador.ZombiControlado : null;
+        CambiarVisibilidadRifle(zombi != null);
+        Mouse raton = Mouse.current;
+
+        int segundos = controlador != null ? controlador.SegundosControlRestantes : 0;
+        if (segundos != segundosControlMostrados)
+        {
+            segundosControlMostrados = segundos;
+            if (temporizadorControl != null)
+            {
+                temporizadorControl.enabled = segundos > 0;
+                if (segundos > 0)
+                    temporizadorControl.text = $"Control del zombi: {segundos} s";
+            }
+        }
+
+        if (zombi != null)
+        {
+            if (tiempoRecargaRestante > 0f)
+                ActualizarRecarga();
+
+            if (raton != null && raton.leftButton.isPressed && Time.time >= siguienteDisparo)
+            {
+                siguienteDisparo = Time.time + cadencia;
+                Disparar(control: false, zombi: zombi);
+            }
+            return;
+        }
+
         if (tiempoRecargaRestante > 0f)
         {
             ActualizarRecarga();
@@ -74,13 +112,30 @@ public class ArmaEnergia : MonoBehaviour
             return;
         }
 
-        if (balas > 0 && Mouse.current != null && Mouse.current.leftButton.isPressed && Time.time >= siguienteDisparo)
+        if (raton == null)
+            return;
+
+        if (raton.rightButton.wasPressedThisFrame)
+        {
+            Disparar(control: true);
+        }
+        else if (balas > 0 && raton.leftButton.isPressed && Time.time >= siguienteDisparo)
         {
             siguienteDisparo = Time.time + cadencia;
-            Disparar();
+            Disparar(control: false);
             balas--;
             ActualizarContador();
         }
+    }
+
+    private void CambiarVisibilidadRifle(bool ocultar)
+    {
+        if (rifleOculto == ocultar)
+            return;
+
+        rifleOculto = ocultar;
+        foreach (Renderer renderizador in renderizadoresArma)
+            renderizador.forceRenderingOff = ocultar;
     }
 
     private void ActualizarRecarga()
@@ -110,11 +165,12 @@ public class ArmaEnergia : MonoBehaviour
         contadorBalas.text = $"Balas {balas}  ·  {estado}";
     }
 
-    void Disparar()
+    void Disparar(bool control, Transform zombi = null)
     {
-        Vector3 origen = puntoDisparo != null
-            ? puntoDisparo.position
-            : transform.position + cam.transform.forward * 0.6f;
+        Color color = zombi != null ? Color.black : control ? colorControl : colorEnergia;
+        Vector3 origen = zombi != null
+            ? cam.transform.position + cam.transform.forward * 0.15f
+            : puntoDisparo != null ? puntoDisparo.position : transform.position + cam.transform.forward * 0.6f;
 
         // Apuntar al centro de la pantalla
         Vector3 objetivo = cam.transform.position + cam.transform.forward * alcance;
@@ -122,51 +178,58 @@ public class ArmaEnergia : MonoBehaviour
             ~0, QueryTriggerInteraction.Ignore).OrderBy(h => h.distance).ToArray();
         foreach (RaycastHit h in hits)
         {
-            if (h.collider.transform.IsChildOf(jugador)) continue;
+            if (h.collider.transform.IsChildOf(jugador) ||
+                (zombi != null && h.collider.transform.IsChildOf(zombi))) continue;
             objetivo = h.point;
             break;
         }
 
         Vector3 dir = (objetivo - origen).normalized;
 
-        GameObject p = proyectilPrefab != null ? Instantiate(proyectilPrefab, origen, Quaternion.LookRotation(dir))
-                                               : CrearProyectil(origen);
+        GameObject p = !control && zombi == null && proyectilPrefab != null
+            ? Instantiate(proyectilPrefab, origen, Quaternion.LookRotation(dir))
+            : CrearProyectil(origen, color);
         ProyectilEnergia pe = p.AddComponent<ProyectilEnergia>();
-        pe.Iniciar(dir, velocidadProyectil, alcance, colorEnergia, jugador);
+        pe.Iniciar(dir, velocidadProyectil, alcance, color, jugador, control, zombi);
 
         // Fogonazo
         GameObject flash = new GameObject("Fogonazo");
         flash.transform.position = origen;
         Light l = flash.AddComponent<Light>();
-        l.color = colorEnergia; l.intensity = 4f; l.range = 6f;
+        l.color = color; l.intensity = 4f; l.range = 6f;
         Destroy(flash, 0.05f);
     }
 
-    GameObject CrearProyectil(Vector3 pos)
+    GameObject CrearProyectil(Vector3 pos, Color color)
     {
         if (matEnergia == null)
         {
             matEnergia = new Material(Shader.Find("Sprites/Default"));
-            matEnergia.color = colorEnergia;
         }
 
         GameObject p = GameObject.CreatePrimitive(PrimitiveType.Sphere);
         p.name = "ProyectilEnergia";
-        Destroy(p.GetComponent<Collider>());
+        Collider colliderProyectil = p.GetComponent<Collider>();
+        colliderProyectil.enabled = false;
+        Destroy(colliderProyectil);
         p.transform.position = pos;
         p.transform.localScale = Vector3.one * 0.25f;
-        p.GetComponent<MeshRenderer>().sharedMaterial = matEnergia;
-        p.GetComponent<MeshRenderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        MeshRenderer esfera = p.GetComponent<MeshRenderer>();
+        esfera.sharedMaterial = matEnergia;
+        esfera.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        MaterialPropertyBlock propiedades = new MaterialPropertyBlock();
+        propiedades.SetColor("_Color", color);
+        esfera.SetPropertyBlock(propiedades);
 
         TrailRenderer tr = p.AddComponent<TrailRenderer>();
         tr.time = 0.25f;
         tr.widthMultiplier = 0.2f;
         tr.material = matEnergia;
-        tr.startColor = colorEnergia;
-        tr.endColor = new Color(colorEnergia.r, colorEnergia.g, colorEnergia.b, 0f);
+        tr.startColor = color;
+        tr.endColor = new Color(color.r, color.g, color.b, 0f);
 
         Light luz = p.AddComponent<Light>();
-        luz.color = colorEnergia; luz.range = 5f; luz.intensity = 3f;
+        luz.color = color; luz.range = 5f; luz.intensity = 3f;
         return p;
     }
 }
@@ -178,21 +241,28 @@ public class ProyectilEnergia : MonoBehaviour
     float velocidad, alcance, recorrido;
     Color color;
     Transform ignorar;
+    Transform zombiEmisor;
+    bool control;
 
-    public void Iniciar(Vector3 d, float v, float a, Color c, Transform ign)
+    public void Iniciar(Vector3 d, float v, float a, Color c, Transform ign, bool controlar, Transform zombi)
     {
         dir = d; velocidad = v; alcance = a; color = c; ignorar = ign;
+        control = controlar;
+        zombiEmisor = zombi;
     }
 
     void Update()
     {
         float paso = velocidad * Time.deltaTime;
+        if (paso <= 0f)
+            return;
 
         RaycastHit[] hits = Physics.RaycastAll(transform.position, dir, paso + 0.1f,
             ~0, QueryTriggerInteraction.Ignore).OrderBy(h => h.distance).ToArray();
         foreach (RaycastHit h in hits)
         {
             if (ignorar != null && h.collider.transform.IsChildOf(ignorar)) continue;
+            if (zombiEmisor != null && h.collider.transform.IsChildOf(zombiEmisor)) continue;
             Impacto(h);
             return;
         }
@@ -204,20 +274,57 @@ public class ProyectilEnergia : MonoBehaviour
 
     void Impacto(RaycastHit hit)
     {
+        if (control)
+            ControlarZombi(hit.collider.transform);
+        else
+            EliminarEnemigo(hit.collider.transform);
+
+        CrearChispas(hit.point);
+        Destroy(gameObject);
+    }
+
+    void ControlarZombi(Transform golpeado)
+    {
+        PlayerController jugador = ignorar != null ? ignorar.GetComponent<PlayerController>() : null;
+        if (jugador == null || jugador.ZombiControlado != null)
+            return;
+
+        foreach (GestorEnemigos gestor in jugador.GetComponents<GestorEnemigos>())
+        {
+            Transform zombi = gestor.ObtenerZombi(golpeado);
+            if (zombi == null)
+                continue;
+
+            jugador.ControlarZombi(zombi);
+            return;
+        }
+    }
+
+    void EliminarEnemigo(Transform golpeado)
+    {
         bool eliminado = false;
-        GestorEnemigos gestor = FindFirstObjectByType<GestorEnemigos>();
-        if (gestor != null) eliminado = gestor.Eliminar(hit.collider.transform);
+        foreach (GestorEnemigos gestor in FindObjectsByType<GestorEnemigos>())
+        {
+            if (!gestor.isActiveAndEnabled || !gestor.Eliminar(golpeado))
+                continue;
+
+            eliminado = true;
+            break;
+        }
 
         // Zombis puestos a mano en la escena: se borra el objeto que tiene el Animator
         if (!eliminado)
         {
-            Animator anim = hit.collider.GetComponentInParent<Animator>();
+            Animator anim = golpeado.GetComponentInParent<Animator>();
             if (anim != null) Destroy(anim.gameObject);
         }
+    }
 
+    void CrearChispas(Vector3 posicion)
+    {
         // Chispas de energía
         GameObject g = new GameObject("ImpactoEnergia");
-        g.transform.position = hit.point;
+        g.transform.position = posicion;
         ParticleSystem ps = g.AddComponent<ParticleSystem>();
         ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
 
@@ -242,6 +349,5 @@ public class ProyectilEnergia : MonoBehaviour
 
         ps.Play();
         Destroy(g, 2f);
-        Destroy(gameObject);
     }
 }

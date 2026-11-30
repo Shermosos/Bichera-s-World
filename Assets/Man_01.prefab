@@ -184,7 +184,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::ArmaEnergia
   cam: {fileID: 330585545}
   puntoDisparo: {fileID: 0}
-  posicion: {x: 0.3, y: -0.3, z: 0.6}
+  posicion: {x: 0.3, y: -0.4, z: 0.8}
   rotacion: {x: 0, y: 0, z: 0}
   escala: 1
   cadencia: 0.15

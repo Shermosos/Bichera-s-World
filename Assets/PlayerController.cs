@@ -1,4 +1,4 @@
-
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.UI;
@@ -9,6 +9,15 @@ public class PlayerController : MonoBehaviour
     [Header("Movimiento")]
     public float velocidad = 5f;
     public float velocidadAcelerada = 10f;
+    [SerializeField, Min(0f)] private float velocidadZombiControlado = 2.5f;
+
+    private const float DuracionControlZombi = 20f;
+    public Transform ZombiControlado { get; private set; }
+    public int SegundosControlRestantes => Mathf.CeilToInt(tiempoControlRestante);
+    private float tiempoControlRestante;
+    private Animator animadorZombiControlado;
+    private bool movimientoRaizZombi;
+    private readonly List<SkinnedMeshRenderer> mallasOcultasDuranteControl = new();
 
     [Header("Agacharse")]
     public float alturaAgachado = 1f;
@@ -59,6 +68,7 @@ public class PlayerController : MonoBehaviour
 
     void Update()
     {
+        ActualizarControlZombi();
         Keyboard teclado = Keyboard.current;
         if (teclado == null)
         {
@@ -77,6 +87,15 @@ public class PlayerController : MonoBehaviour
 
         Vector3 movimiento =
             new Vector3(x, 0f, z).normalized;
+
+        if (teclado.rKey.wasPressedThisFrame)
+            ControlarZombi(null);
+
+        if (ZombiControlado != null)
+        {
+            MoverZombi(movimiento);
+            movimiento = Vector3.zero;
+        }
 
         // Solo correr si te estás moviendo
         bool enMovimiento = movimiento.sqrMagnitude > 0f;
@@ -146,6 +165,65 @@ public class PlayerController : MonoBehaviour
 
         // Actualizar interfaz cada fotograma
         ActualizarBarra();
+    }
+
+    public void ControlarZombi(Transform zombi)
+    {
+        if (animadorZombiControlado != null)
+            animadorZombiControlado.applyRootMotion = movimientoRaizZombi;
+
+        ZombiControlado = zombi;
+        animadorZombiControlado = zombi != null ? zombi.GetComponentInChildren<Animator>() : null;
+        if (animadorZombiControlado != null)
+        {
+            movimientoRaizZombi = animadorZombiControlado.applyRootMotion;
+            animadorZombiControlado.applyRootMotion = false;
+        }
+
+        tiempoControlRestante = zombi != null ? DuracionControlZombi : 0f;
+        ActualizarVisibilidadPersonaje(zombi != null);
+    }
+
+    private void ActualizarVisibilidadPersonaje(bool ocultar)
+    {
+        if (!ocultar)
+        {
+            foreach (SkinnedMeshRenderer malla in mallasOcultasDuranteControl)
+            {
+                if (malla != null)
+                    malla.forceRenderingOff = false;
+            }
+            mallasOcultasDuranteControl.Clear();
+            return;
+        }
+
+        foreach (SkinnedMeshRenderer malla in GetComponentsInChildren<SkinnedMeshRenderer>(true))
+        {
+            if (malla.forceRenderingOff)
+                continue;
+
+            malla.forceRenderingOff = true;
+            mallasOcultasDuranteControl.Add(malla);
+        }
+    }
+
+    private void ActualizarControlZombi()
+    {
+        if (tiempoControlRestante <= 0f)
+            return;
+
+        tiempoControlRestante -= Time.deltaTime;
+        if (ZombiControlado == null || tiempoControlRestante <= 0f)
+            ControlarZombi(null);
+    }
+
+    private void MoverZombi(Vector3 movimiento)
+    {
+        if (movimiento.sqrMagnitude == 0f)
+            return;
+
+        Vector3 direccion = ZombiControlado.TransformDirection(movimiento);
+        ZombiControlado.position += direccion * (velocidadZombiControlado * Time.deltaTime);
     }
 
     private void ActualizarAnimacion(int estado)
