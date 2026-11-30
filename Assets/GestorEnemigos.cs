@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
+using UnityEngine.Rendering;
 using UnityEngine.SceneManagement;
 
 public class GestorEnemigos : MonoBehaviour
@@ -13,16 +14,23 @@ public class GestorEnemigos : MonoBehaviour
     private struct Ronda
     {
         [Min(1)] public int cantidad;
+        public Vector3 centro;
+        [Min(1f)] public float radio;
     }
 
     [Header("Rondas")]
     [SerializeField] private Ronda[] rondas = System.Array.Empty<Ronda>();
     [SerializeField] private TMP_Text estadoRonda;
+    [SerializeField] private TMP_Text guiaZona;
+    [SerializeField] private TMP_Text contadorPosesion;
     [SerializeField] private AudioClip sonidoRondaCompletada;
+    [SerializeField, Min(1f)] private float radioCirculo = 4.5f;
 
     [Header("Aparición")]
     public int cantidad = 12;
     public float radioMaximo = 45f;
+    [SerializeField] private Transform sueloCarreteras;
+    [SerializeField, Min(0f)] private float separacionAparicion = 4f;
     public Transform carretera;                                  // Arrastra aquí RoadSystem (opcional)
     public Vector3 ejeCarretera = new Vector3(1f, 0f, 0f);       // Dirección de la carretera: (1,0,0)=X, (0,0,1)=Z
     public float anchoCarretera = 6f;                            // Ancho útil donde pueden aparecer
@@ -56,12 +64,23 @@ public class GestorEnemigos : MonoBehaviour
     }
 
     private readonly List<Enemigo> enemigos = new List<Enemigo>();
+    private readonly List<Vector2> puntosUsados = new List<Vector2>();
     private PlayerController jugador;
     private AudioSource audioRondas;
     private int rondaActual;
     private int pendientesAparicion;
     private float siguienteIntento;
+    private float siguienteActualizacionHud;
     private bool iniciado;
+    private bool esperandoZona;
+    private Vector3 centroCirculo;
+    private LineRenderer circuloZona;
+    private Material materialCirculo;
+    private const int SegmentosCirculo = 56;
+    private const int AparicionesPorFotograma = 5;
+
+    public int RondaActual => rondaActual;
+    private int balasPosesion;
 
     void Start()
     {
@@ -81,8 +100,13 @@ public class GestorEnemigos : MonoBehaviour
         }
 
         iniciado = true;
-        pendientesAparicion = rondas.Length == 0 ? cantidad : rondas[0].cantidad;
-        GenerarPendientes();
+        if (rondas.Length > 0)
+            PrepararRonda();
+        else
+        {
+            pendientesAparicion = cantidad;
+            GenerarPendientes();
+        }
         ActualizarEstadoRonda();
     }
 
@@ -94,7 +118,16 @@ public class GestorEnemigos : MonoBehaviour
         if (enemigos.RemoveAll(e => e.cuerpo == null) > 0)
             ActualizarEstadoRonda();
 
-        if (pendientesAparicion > 0 && Time.time >= siguienteIntento)
+        if (esperandoZona && Time.deltaTime > 0f &&
+            HaciaZonaActual().sqrMagnitude <= radioCirculo * radioCirculo &&
+            Mathf.Abs(transform.position.y - centroCirculo.y) <= 3f)
+        {
+            esperandoZona = false;
+            circuloZona.enabled = false;
+            ActualizarEstadoRonda();
+        }
+
+        if (!esperandoZona && pendientesAparicion > 0 && Time.time >= siguienteIntento && Time.deltaTime > 0f)
             GenerarPendientes();
 
         if (rondas.Length > 0 && rondaActual < rondas.Length &&
@@ -105,36 +138,195 @@ public class GestorEnemigos : MonoBehaviour
                 audioRondas.PlayOneShot(sonidoRondaCompletada);
 
             if (rondaActual < rondas.Length)
-            {
-                pendientesAparicion = rondas[rondaActual].cantidad;
-                GenerarPendientes();
-            }
+                PrepararRonda();
+            else
+                ActualizarBalasPosesion(0);
+
             ActualizarEstadoRonda();
         }
+
+        if (Time.time >= siguienteActualizacionHud)
+            ActualizarEstadoRonda();
 
         Perseguir();
     }
 
-    void GenerarPendientes()
+    void PrepararRonda()
     {
-        while (pendientesAparicion > 0 && BuscarPosicionInicial(out Vector3 posicion))
+        puntosUsados.Clear();
+        pendientesAparicion = rondas[rondaActual].cantidad;
+        esperandoZona = true;
+        siguienteIntento = Time.time;
+        ActualizarBalasPosesion(1);
+        MostrarCirculo(rondas[rondaActual].centro);
+    }
+
+    void MostrarCirculo(Vector3 centro)
+    {
+        if (circuloZona == null)
         {
-            CrearEnemigo(posicion);
-            pendientesAparicion--;
-            Physics.SyncTransforms();
+            GameObject marcador = new GameObject("Círculo de la ronda", typeof(LineRenderer));
+            marcador.transform.SetParent(transform, false);
+            circuloZona = marcador.GetComponent<LineRenderer>();
+            materialCirculo = new Material(Shader.Find("Sprites/Default"));
+            circuloZona.sharedMaterial = materialCirculo;
+            circuloZona.useWorldSpace = true;
+            circuloZona.loop = true;
+            circuloZona.positionCount = SegmentosCirculo;
+            circuloZona.widthMultiplier = 0.24f;
+            circuloZona.startColor = Color.yellow;
+            circuloZona.endColor = Color.yellow;
+            circuloZona.shadowCastingMode = ShadowCastingMode.Off;
+            circuloZona.receiveShadows = false;
         }
 
-        siguienteIntento = Time.time + 0.5f;
+        centroCirculo = BuscarCentroCirculo(centro);
+        for (int i = 0; i < SegmentosCirculo; i++)
+        {
+            Vector3 borde = centroCirculo + DesplazamientoCircular(i, SegmentosCirculo, radioCirculo);
+            if (BuscarSueloValido(borde, out Vector3 suelo))
+                borde.y = suelo.y;
+            circuloZona.SetPosition(i, borde + Vector3.up * 0.18f);
+        }
+        circuloZona.enabled = true;
+    }
+
+    Vector3 BuscarCentroCirculo(Vector3 centro)
+    {
+        if (BuscarSueloValido(centro, out Vector3 suelo))
+            return suelo;
+
+        for (int distancia = 2; distancia <= 18; distancia += 2)
+        {
+            for (int i = 0; i < 12; i++)
+            {
+                Vector3 punto = centro + DesplazamientoCircular(i, 12, distancia);
+                if (BuscarSueloValido(punto, out suelo))
+                    return suelo;
+            }
+        }
+
+        return centro;
+    }
+
+    static Vector3 DesplazamientoCircular(int indice, int segmentos, float radio)
+    {
+        float angulo = 2f * Mathf.PI * indice / segmentos;
+        return new Vector3(Mathf.Cos(angulo) * radio, 0f, Mathf.Sin(angulo) * radio);
+    }
+
+    void OnDestroy()
+    {
+        if (materialCirculo != null)
+            Destroy(materialCirculo);
+    }
+
+    public bool IntentarGastarBalaPosesion()
+    {
+        if (balasPosesion == 0)
+            return false;
+
+        ActualizarBalasPosesion(balasPosesion - 1);
+        return true;
+    }
+
+    void ActualizarBalasPosesion(int cantidad)
+    {
+        balasPosesion = cantidad;
+        if (contadorPosesion != null)
+            contadorPosesion.text = $"Posesión: {balasPosesion}/1";
+    }
+
+    void GenerarPendientes()
+    {
+        int creados = 0;
+        while (creados < AparicionesPorFotograma && pendientesAparicion > 0 &&
+            BuscarPosicionInicial(out Vector3 posicion))
+        {
+            CrearEnemigo(posicion);
+            puntosUsados.Add(new Vector2(posicion.x, posicion.z));
+            pendientesAparicion--;
+            creados++;
+        }
+
+        if (creados > 0)
+            Physics.SyncTransforms();
+
+        siguienteIntento = creados == AparicionesPorFotograma ? Time.time : Time.time + 0.5f;
     }
 
     void ActualizarEstadoRonda()
     {
-        if (estadoRonda == null || rondas.Length == 0)
+        if (rondas.Length == 0)
             return;
 
-        estadoRonda.text = rondaActual < rondas.Length
-            ? $"Ronda {rondaActual + 1}/{rondas.Length}  ·  Zombis restantes: {enemigos.Count + pendientesAparicion}"
-            : "Todas las rondas completadas";
+        siguienteActualizacionHud = Time.time + 0.25f;
+        if (rondaActual >= rondas.Length)
+        {
+            if (estadoRonda != null)
+                estadoRonda.text = "Todas las rondas completadas";
+            if (guiaZona != null)
+                guiaZona.text = "";
+            return;
+        }
+
+        if (estadoRonda != null)
+            estadoRonda.text = $"Ronda {rondaActual + 1}/{rondas.Length}  ·  Zombis restantes: {enemigos.Count + pendientesAparicion}";
+        if (guiaZona == null)
+            return;
+
+        Vector3 haciaObjetivo = HaciaZonaActual();
+        if (esperandoZona)
+        {
+            Vector3 rumboLocal = transform.InverseTransformDirection(haciaObjetivo);
+            float angulo = Mathf.Atan2(rumboLocal.x, rumboLocal.z) * Mathf.Rad2Deg;
+            float giro = Mathf.Abs(angulo);
+            string indicacion = giro < 25f ? "Sigue recto"
+                : giro > 155f ? "Da media vuelta"
+                : angulo > 0f ? "Gira a la derecha" : "Gira a la izquierda";
+            guiaZona.text = $"{indicacion} · {Mathf.CeilToInt(haciaObjetivo.magnitude)} m";
+            return;
+        }
+
+        if (enemigos.Count == 0)
+        {
+            guiaZona.text = "Apareciendo zombis…";
+            return;
+        }
+
+        haciaObjetivo = HaciaZombiMasCercano();
+        Vector3 direccion = transform.InverseTransformDirection(haciaObjetivo);
+        string rumbo = Mathf.Abs(direccion.x) > Mathf.Abs(direccion.z)
+            ? (direccion.x > 0f ? "derecha" : "izquierda")
+            : (direccion.z > 0f ? "delante" : "detrás");
+        guiaZona.text = $"Zombi a {Mathf.RoundToInt(haciaObjetivo.magnitude)} m · {rumbo}";
+    }
+
+    Vector3 HaciaZonaActual()
+    {
+        Vector3 direccion = centroCirculo - transform.position;
+        direccion.y = 0f;
+        return direccion;
+    }
+
+    Vector3 HaciaZombiMasCercano()
+    {
+        Vector3 direccion = HaciaZonaActual();
+        float distanciaMinima = float.PositiveInfinity;
+        foreach (Enemigo enemigo in enemigos)
+        {
+            if (enemigo.cuerpo == null)
+                continue;
+
+            Vector3 candidato = enemigo.cuerpo.transform.position - transform.position;
+            candidato.y = 0f;
+            if (candidato.sqrMagnitude >= distanciaMinima)
+                continue;
+
+            direccion = candidato;
+            distanciaMinima = candidato.sqrMagnitude;
+        }
+        return direccion;
     }
 
     // ---------- APARICIÓN ----------
@@ -145,11 +337,19 @@ public class GestorEnemigos : MonoBehaviour
         Vector3 lateral = new Vector3(-eje.z, 0f, eje.x);
         Vector3 origenJugador = transform.position;
         float distanciaMinima = Mathf.Max(0f, distanciaMinimaJugador);
+        float separacionCuadrada = separacionAparicion * separacionAparicion;
+        Vector2 jugadorPlano = new Vector2(origenJugador.x, origenJugador.z);
 
-        for (int intento = 0; intento < 60; intento++)
+        for (int intento = 0; intento < 240; intento++)
         {
             Vector3 punto = origenJugador;
-            if (carretera == null)
+            if (rondas.Length > 0)
+            {
+                Ronda ronda = rondas[rondaActual];
+                Vector2 desplazamiento = Random.insideUnitCircle * ronda.radio;
+                punto = ronda.centro + new Vector3(desplazamiento.x, 0f, desplazamiento.y);
+            }
+            else if (carretera == null)
             {
                 float angulo = Random.Range(0f, 2f * Mathf.PI);
                 float maximo = Mathf.Max(distanciaMinima, radioMaximo);
@@ -163,24 +363,52 @@ public class GestorEnemigos : MonoBehaviour
                 punto += eje * (distancia * sentido) + lateral * Random.Range(-anchoCarretera / 2f, anchoCarretera / 2f);
             }
 
-            Vector3 origenRayo = punto + Vector3.up * 5f;
-            if (!Physics.Raycast(origenRayo, Vector3.down, out RaycastHit hit, 25f, ~0, QueryTriggerInteraction.Ignore))
+            Vector2 puntoPlano = new Vector2(punto.x, punto.z);
+            if ((puntoPlano - jugadorPlano).sqrMagnitude < distanciaMinima * distanciaMinima ||
+                HayPuntoCercano(puntoPlano, separacionCuadrada))
                 continue;
 
-            if (hit.normal.y < 0.7f || (carretera != null && !hit.collider.transform.IsChildOf(carretera)))
+            if (!BuscarSueloValido(punto, out Vector3 suelo))
                 continue;
 
-            Vector3 baseCuerpo = hit.point + Vector3.up * 0.45f;
-            Vector3 cabeza = hit.point + Vector3.up * 1.55f;
+            Vector3 baseCuerpo = suelo + Vector3.up * 0.55f;
+            Vector3 cabeza = suelo + Vector3.up * 1.65f;
             if (Physics.CheckCapsule(baseCuerpo, cabeza, 0.35f, ~0, QueryTriggerInteraction.Ignore))
                 continue;
 
-            posicion = hit.point;
+            posicion = suelo;
             return true;
         }
 
         posicion = default;
         return false;
+    }
+
+    bool HayPuntoCercano(Vector2 punto, float separacionCuadrada)
+    {
+        foreach (Vector2 usado in puntosUsados)
+        {
+            if ((usado - punto).sqrMagnitude < separacionCuadrada)
+                return true;
+        }
+        return false;
+    }
+
+    bool BuscarSueloValido(Vector3 punto, out Vector3 suelo)
+    {
+        suelo = default;
+        Vector3 origenRayo = punto + Vector3.up * 100f;
+        if (!Physics.Raycast(origenRayo, Vector3.down, out RaycastHit hit, 200f, ~0, QueryTriggerInteraction.Ignore)
+            || hit.normal.y < 0.7f)
+            return false;
+
+        Transform superficie = hit.collider.transform;
+        bool sobreCarretera = sueloCarreteras != null && superficie.IsChildOf(sueloCarreteras);
+        bool sueloValido = carretera != null
+            ? superficie.IsChildOf(carretera)
+            : hit.collider is TerrainCollider || sobreCarretera;
+        suelo = hit.point;
+        return sueloValido;
     }
 
     Bounds CalcularBounds(GameObject obj)
@@ -277,7 +505,7 @@ public class GestorEnemigos : MonoBehaviour
             }
 
             // Fuera del alcance: da vueltas en círculo
-            if (distancia > distanciaDeteccion)
+            if (rondas.Length == 0 && distancia > distanciaDeteccion)
             {
                 if (e.persiguiendo)
                 {
