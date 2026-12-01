@@ -101,6 +101,9 @@ public class ArmaEnergia : MonoBehaviour
 
     void LateUpdate()
     {
+        if (controlador != null && controlador.Muerto)
+            return;
+
         Transform zombi = controlador != null ? controlador.ZombiControlado : null;
         CambiarVisibilidadRifle(zombi != null);
         Mouse raton = Mouse.current;
@@ -158,9 +161,7 @@ public class ArmaEnergia : MonoBehaviour
 
         if (balas < CapacidadCargador && reserva > 0 && teclado?.uKey.wasPressedThisFrame == true)
         {
-            tiempoRecargaRestante = duracionRecarga;
-            ReproducirSonido(sonidoRecarga);
-            ActualizarContador();
+            IniciarRecarga();
             return;
         }
 
@@ -170,8 +171,21 @@ public class ArmaEnergia : MonoBehaviour
             siguienteDisparo = Time.time + cadencia;
             Disparar(control: false);
             balas--;
-            ActualizarContador();
+            if (balas == 0 && reserva > 0)
+                IniciarRecarga();
+            else
+                ActualizarContador();
         }
+    }
+
+    private void IniciarRecarga()
+    {
+        if (tiempoRecargaRestante > 0f || balas >= CapacidadCargador || reserva <= 0)
+            return;
+
+        tiempoRecargaRestante = duracionRecarga;
+        ReproducirSonido(sonidoRecarga);
+        ActualizarContador();
     }
 
     private void ReponerMunicion()

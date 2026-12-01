@@ -30,6 +30,9 @@ public class PrimeraPersona : MonoBehaviour
 
     void Update()
     {
+        if (jugador != null && jugador.Muerto)
+            return;
+
         ActualizarObjetivoCamara();
         if (Mouse.current == null)
             return;
@@ -52,6 +55,9 @@ public class PrimeraPersona : MonoBehaviour
 
     void LateUpdate()
     {
+        if (jugador != null && jugador.Muerto)
+            return;
+
         ActualizarObjetivoCamara();
         if (zombiCamara != null)
         {

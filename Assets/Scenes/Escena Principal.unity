@@ -17878,6 +17878,14 @@ PrefabInstance:
       propertyPath: rellenoBarra
       value:
       objectReference: {fileID: 1900100037}
+    - target: {fileID: 696343439, guid: 847e8016327e98d41a9649173c42692d, type: 3}
+      propertyPath: sonidoDolor
+      value:
+      objectReference: {fileID: 8300000, guid: 8fae06ad1a994c3595b8cdb304e3628d, type: 3}
+    - target: {fileID: 696343439, guid: 847e8016327e98d41a9649173c42692d, type: 3}
+      propertyPath: sonidoMuerte
+      value:
+      objectReference: {fileID: 8300000, guid: a7623ebb543145d991f3e28b23afea4c, type: 3}
     - target: {fileID: 1252684098, guid: 847e8016327e98d41a9649173c42692d, type: 3}
       propertyPath: contadorBalas
       value:

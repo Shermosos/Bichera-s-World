@@ -94,6 +94,7 @@ public class GestorEnemigos : MonoBehaviour
     private const int AparicionesPorFotograma = 5;
 
     public int RondaActual => rondaActual;
+    internal AudioClip SonidoMuerteZombi => sonidoMuerteZombi;
     internal Transform UltimaZombiDeRonda
     {
         get
@@ -151,6 +152,8 @@ public class GestorEnemigos : MonoBehaviour
     void Update()
     {
         if (!iniciado)
+            return;
+        if (jugador != null && jugador.Muerto)
             return;
 
         if (creditosPendientes)

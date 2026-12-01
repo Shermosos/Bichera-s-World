@@ -39,7 +39,7 @@ public class ScriptSalto : MonoBehaviour
     void Update()
     {
         if (Keyboard.current == null || rb == null ||
-            (jugador != null && jugador.ZombiControlado != null)) return;
+            (jugador != null && (jugador.Muerto || jugador.ZombiControlado != null))) return;
         if (!Keyboard.current.spaceKey.wasPressedThisFrame) return;
 
         ComprobarContactos();

@@ -1,6 +1,8 @@
+using System.Collections;
 using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
@@ -41,6 +43,8 @@ public class PlayerController : MonoBehaviour
     [SerializeField, Min(0f)] private float demoraRegeneracion = 2f;
     [SerializeField, Min(0f)] private float regeneracionPorSegundo = 5f;
     [SerializeField] private Color colorVida = new Color(0.9f, 0.12f, 0.12f, 1f);
+    [SerializeField] private AudioClip sonidoDolor;
+    [SerializeField] private AudioClip sonidoMuerte;
     private float vida;
     private float tiempoDesdeGolpe;
     private float siguienteGolpe;
@@ -48,6 +52,9 @@ public class PlayerController : MonoBehaviour
     private Slider barraVida;
     private Image rellenoVida;
     private Image filtroRojo;
+    private AudioSource voz;
+    private bool muerto;
+    public bool Muerto => muerto;
 
     [Header("Animación")]
     [SerializeField] private Animator animador;
@@ -66,6 +73,17 @@ public class PlayerController : MonoBehaviour
     {
         capsula = GetComponent<CapsuleCollider>();
         vida = vidaMaxima;
+        if (sonidoDolor == null)
+            sonidoDolor = Resources.Load<AudioClip>("Ouch-1");
+        if (sonidoMuerte == null)
+            sonidoMuerte = GetComponent<GestorEnemigos>()?.SonidoMuerteZombi;
+        if (sonidoDolor != null || sonidoMuerte != null)
+        {
+            voz = gameObject.AddComponent<AudioSource>();
+            voz.playOnAwake = false;
+            voz.spatialBlend = 0f;
+            voz.volume = 1f;
+        }
 
         alturaOriginal = capsula.height;
         centroOriginal = capsula.center;
@@ -87,6 +105,9 @@ public class PlayerController : MonoBehaviour
 
     void Update()
     {
+        if (muerto)
+            return;
+
         ActualizarControlZombi();
         ActualizarRegeneracion();
         ActualizarEfectoDanio();
@@ -207,19 +228,141 @@ public class PlayerController : MonoBehaviour
 
     public void RecibirGolpeZombi()
     {
-        if (vida <= 0f || Time.time < siguienteGolpe)
+        if (muerto || vida <= 0f || Time.time < siguienteGolpe)
             return;
 
         siguienteGolpe = Time.time + intervaloGolpes;
         destelloRestante = 0.3f;
         tiempoDesdeGolpe = 0f;
+        if (voz != null && sonidoDolor != null)
+            voz.PlayOneShot(sonidoDolor, 1.4f);
         vida = Mathf.Max(0f, vida - Random.Range(20, 36));
         if (barraVida != null)
             barraVida.value = vida;
         ActualizarColorVida();
 
         if (vida <= 0f)
-            SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
+            MostrarPantallaMuerte();
+    }
+
+    private void MostrarPantallaMuerte()
+    {
+        muerto = true;
+        Time.timeScale = 0f;
+        AudioListener.pause = true;
+        Cursor.lockState = CursorLockMode.None;
+        Cursor.visible = true;
+
+        if (voz != null && sonidoMuerte != null)
+        {
+            voz.Stop();
+            voz.ignoreListenerPause = true;
+            voz.PlayOneShot(sonidoMuerte, 1.25f);
+            StartCoroutine(DetenerGritoMuerte());
+        }
+
+        MenuPausa menuPausa = FindAnyObjectByType<MenuPausa>();
+        if (menuPausa != null)
+            menuPausa.MostrarMenuMuerte(Reaparecer);
+        else
+            CrearPantallaMuerte();
+    }
+
+    private IEnumerator DetenerGritoMuerte()
+    {
+        yield return new WaitForSecondsRealtime(Mathf.Min(1f, sonidoMuerte.length));
+        if (voz != null)
+            voz.Stop();
+    }
+
+    private void Reaparecer()
+    {
+        Time.timeScale = 1f;
+        AudioListener.pause = false;
+        SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
+    }
+
+    private void IrAlMenuPrincipal()
+    {
+        Time.timeScale = 1f;
+        AudioListener.pause = false;
+        SceneManager.LoadScene(MenuPrincipal.EscenaInicio);
+    }
+
+    private void CrearPantallaMuerte()
+    {
+        if (barraResistencia == null)
+            return;
+
+        Transform canvas = barraResistencia.transform.parent;
+        TMP_Text plantilla = FindAnyObjectByType<TextMeshProUGUI>();
+        GameObject fondo = new GameObject("Pantalla de muerte", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        RectTransform fondoRect = fondo.GetComponent<RectTransform>();
+        fondoRect.SetParent(canvas, false);
+        fondoRect.anchorMin = Vector2.zero;
+        fondoRect.anchorMax = Vector2.one;
+        fondoRect.offsetMin = Vector2.zero;
+        fondoRect.offsetMax = Vector2.zero;
+        Image fondoImagen = fondo.GetComponent<Image>();
+        fondoImagen.color = new Color(0.015f, 0.02f, 0.025f, 0.88f);
+        fondoImagen.raycastTarget = true;
+        fondoRect.SetAsLastSibling();
+
+        GameObject panel = new GameObject("Panel de muerte", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        RectTransform panelRect = panel.GetComponent<RectTransform>();
+        panelRect.SetParent(fondoRect, false);
+        panelRect.anchorMin = panelRect.anchorMax = new Vector2(0.5f, 0.5f);
+        panelRect.pivot = new Vector2(0.5f, 0.5f);
+        panelRect.anchoredPosition = Vector2.zero;
+        panelRect.sizeDelta = new Vector2(440f, 220f);
+        panel.GetComponent<Image>().color = new Color(0.07f, 0.09f, 0.11f, 0.98f);
+
+        if (plantilla != null)
+            CrearTextoPanel(plantilla, panelRect, "Título muerte", "Has muerto", new Vector2(0f, 58f), new Vector2(400f, 54f), 32f);
+
+        Button reaparecer = CrearBotonMuerte(panelRect, plantilla, "Reaparecer", new Vector2(0f, -24f));
+        Button menu = CrearBotonMuerte(panelRect, plantilla, "Menú principal", new Vector2(0f, -90f));
+        reaparecer.onClick.AddListener(Reaparecer);
+        menu.onClick.AddListener(IrAlMenuPrincipal);
+        EventSystem.current?.SetSelectedGameObject(reaparecer.gameObject);
+    }
+
+    private Button CrearBotonMuerte(RectTransform padre, TMP_Text plantilla, string texto, Vector2 posicion)
+    {
+        GameObject objeto = new GameObject("Botón " + texto, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
+        RectTransform rect = objeto.GetComponent<RectTransform>();
+        rect.SetParent(padre, false);
+        rect.anchorMin = rect.anchorMax = new Vector2(0.5f, 0.5f);
+        rect.pivot = new Vector2(0.5f, 0.5f);
+        rect.anchoredPosition = posicion;
+        rect.sizeDelta = new Vector2(300f, 52f);
+
+        Image imagen = objeto.GetComponent<Image>();
+        imagen.color = new Color(0.16f, 0.34f, 0.39f, 1f);
+        Button boton = objeto.GetComponent<Button>();
+        boton.targetGraphic = imagen;
+        boton.transition = Selectable.Transition.ColorTint;
+        if (plantilla != null)
+            CrearTextoPanel(plantilla, rect, "Texto " + texto, texto, Vector2.zero, new Vector2(280f, 44f), 20f);
+        return boton;
+    }
+
+    private void CrearTextoPanel(TMP_Text plantilla, RectTransform padre, string nombre, string texto,
+        Vector2 posicion, Vector2 tamano, float fuente)
+    {
+        GameObject objeto = Instantiate(plantilla.gameObject, padre, false);
+        objeto.name = nombre;
+        TMP_Text etiqueta = objeto.GetComponent<TMP_Text>();
+        etiqueta.text = texto;
+        etiqueta.fontSize = fuente;
+        etiqueta.color = Color.white;
+        etiqueta.alignment = TextAlignmentOptions.Center;
+        etiqueta.raycastTarget = false;
+        RectTransform rect = objeto.GetComponent<RectTransform>();
+        rect.anchorMin = rect.anchorMax = new Vector2(0.5f, 0.5f);
+        rect.pivot = new Vector2(0.5f, 0.5f);
+        rect.anchoredPosition = posicion;
+        rect.sizeDelta = tamano;
     }
 
     public void RestaurarVidaCompleta()
