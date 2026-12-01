@@ -26,9 +26,11 @@ public class ArmaEnergia : MonoBehaviour
     public GameObject proyectilPrefab;        // Opcional: si lo dejas vacío se crea uno de energía
 
     [Header("Munición")]
-    [SerializeField, Min(1)] private int capacidadCargador = 30;
+    private const int CapacidadCargador = 30;
+    private const int CapacidadReserva = 20;
     [SerializeField, Min(0.1f)] private float duracionRecarga = 0.9f;
     [SerializeField] private TMP_Text contadorBalas;
+    [SerializeField] private TMP_Text avisoCajaMunicion;
     [SerializeField] private TMP_Text temporizadorControl;
 
     [Header("Sonidos")]
@@ -46,6 +48,7 @@ public class ArmaEnergia : MonoBehaviour
     private bool rifleOculto;
     float siguienteDisparo;
     private int balas;
+    private int reserva;
     private int segundosControlMostrados;
     private float tiempoRecargaRestante;
     static Material matEnergia;
@@ -91,7 +94,8 @@ public class ArmaEnergia : MonoBehaviour
         transform.localRotation = Quaternion.Euler(rotacion);
         transform.localScale = Vector3.one * escala;
 
-        balas = capacidadCargador;
+        balas = CapacidadCargador;
+        reserva = CapacidadReserva;
         ActualizarContador();
     }
 
@@ -113,6 +117,12 @@ public class ArmaEnergia : MonoBehaviour
             }
         }
 
+        CajaMunicion cajaCercana = zombi == null && Time.timeScale > 0f &&
+            controlador != null && !controlador.DentroVehiculo
+            ? CajaMunicion.BuscarCercana(controlador.transform.position)
+            : null;
+        MostrarAvisoCaja(cajaCercana != null);
+
         if (zombi != null)
         {
             if (tiempoRecargaRestante > 0f)
@@ -123,6 +133,15 @@ public class ArmaEnergia : MonoBehaviour
                 siguienteDisparo = Time.time + cadencia;
                 Disparar(control: false, zombi: zombi);
             }
+            return;
+        }
+
+        Keyboard teclado = Keyboard.current;
+        if (cajaCercana != null && teclado?.eKey.wasPressedThisFrame == true)
+        {
+            cajaCercana.Abrir();
+            ReponerMunicion();
+            MostrarAvisoCaja(false);
             return;
         }
 
@@ -137,7 +156,7 @@ public class ArmaEnergia : MonoBehaviour
             return;
         }
 
-        if (balas < capacidadCargador && Keyboard.current?.uKey.wasPressedThisFrame == true)
+        if (balas < CapacidadCargador && reserva > 0 && teclado?.uKey.wasPressedThisFrame == true)
         {
             tiempoRecargaRestante = duracionRecarga;
             ReproducirSonido(sonidoRecarga);
@@ -153,6 +172,26 @@ public class ArmaEnergia : MonoBehaviour
             balas--;
             ActualizarContador();
         }
+    }
+
+    private void ReponerMunicion()
+    {
+        balas = CapacidadCargador;
+        reserva = CapacidadReserva;
+        tiempoRecargaRestante = 0f;
+        RestaurarPosicionTrasRecarga();
+        ActualizarContador();
+    }
+
+    private void MostrarAvisoCaja(bool visible)
+    {
+        if (avisoCajaMunicion != null && avisoCajaMunicion.enabled != visible)
+            avisoCajaMunicion.enabled = visible;
+    }
+
+    private void OnDisable()
+    {
+        MostrarAvisoCaja(false);
     }
 
     private void ReproducirSonido(AudioClip sonido)
@@ -176,9 +215,10 @@ public class ArmaEnergia : MonoBehaviour
         tiempoRecargaRestante = Mathf.Max(0f, tiempoRecargaRestante - Time.deltaTime);
         if (tiempoRecargaRestante == 0f)
         {
-            transform.localPosition = posicion;
-            transform.localRotation = Quaternion.Euler(rotacion);
-            balas = capacidadCargador;
+            RestaurarPosicionTrasRecarga();
+            int transferidas = Mathf.Min(CapacidadCargador - balas, reserva);
+            balas += transferidas;
+            reserva -= transferidas;
             ActualizarContador();
             return;
         }
@@ -189,13 +229,19 @@ public class ArmaEnergia : MonoBehaviour
             Quaternion.Euler(new Vector3(18f, -10f, 12f) * movimiento);
     }
 
+    private void RestaurarPosicionTrasRecarga()
+    {
+        transform.localPosition = posicion;
+        transform.localRotation = Quaternion.Euler(rotacion);
+    }
+
     private void ActualizarContador()
     {
         if (contadorBalas == null)
             return;
 
-        string estado = tiempoRecargaRestante > 0f ? "Recargando" : "Reserva ilimitada";
-        contadorBalas.text = $"Balas {balas}  ·  {estado}";
+        string cargador = tiempoRecargaRestante > 0f ? "Recargando" : $"Balas {balas}/{CapacidadCargador}";
+        contadorBalas.text = $"{cargador}  ·  Reserva {reserva}/{CapacidadReserva}";
     }
 
     public void MostrarContadorBalas(bool visible)
