@@ -1,6 +1,8 @@
 using System.Collections.Generic;
+using TMPro;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
 [RequireComponent(typeof(CapsuleCollider))]
@@ -33,6 +35,20 @@ public class PlayerController : MonoBehaviour
     public Slider barraResistencia;
     public Image rellenoBarra;
 
+    [Header("Vida")]
+    [SerializeField, Min(1f)] private float vidaMaxima = 100f;
+    [SerializeField, Min(0.1f)] private float intervaloGolpes = 1f;
+    [SerializeField, Min(0f)] private float demoraRegeneracion = 2f;
+    [SerializeField, Min(0f)] private float regeneracionPorSegundo = 5f;
+    [SerializeField] private Color colorVida = new Color(0.9f, 0.12f, 0.12f, 1f);
+    private float vida;
+    private float tiempoDesdeGolpe;
+    private float siguienteGolpe;
+    private float destelloRestante;
+    private Slider barraVida;
+    private Image rellenoVida;
+    private Image filtroRojo;
+
     [Header("Animación")]
     [SerializeField] private Animator animador;
 
@@ -49,6 +65,7 @@ public class PlayerController : MonoBehaviour
     void Start()
     {
         capsula = GetComponent<CapsuleCollider>();
+        vida = vidaMaxima;
 
         alturaOriginal = capsula.height;
         centroOriginal = capsula.center;
@@ -65,11 +82,14 @@ public class PlayerController : MonoBehaviour
         }
 
         ActualizarBarra();
+        CrearInterfazVida();
     }
 
     void Update()
     {
         ActualizarControlZombi();
+        ActualizarRegeneracion();
+        ActualizarEfectoDanio();
         Keyboard teclado = Keyboard.current;
         if (teclado == null)
         {
@@ -183,6 +203,138 @@ public class PlayerController : MonoBehaviour
 
         tiempoControlRestante = zombi != null ? DuracionControlZombi : 0f;
         ActualizarVisibilidadPersonaje(zombi != null || DentroVehiculo);
+    }
+
+    public void RecibirGolpeZombi()
+    {
+        if (vida <= 0f || Time.time < siguienteGolpe)
+            return;
+
+        siguienteGolpe = Time.time + intervaloGolpes;
+        destelloRestante = 0.3f;
+        tiempoDesdeGolpe = 0f;
+        vida = Mathf.Max(0f, vida - Random.Range(20, 36));
+        if (barraVida != null)
+            barraVida.value = vida;
+        ActualizarColorVida();
+
+        if (vida <= 0f)
+            SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
+    }
+
+    public void RestaurarVidaCompleta()
+    {
+        vida = vidaMaxima;
+        tiempoDesdeGolpe = 0f;
+        if (barraVida != null)
+            barraVida.value = vida;
+        ActualizarColorVida();
+    }
+
+    private void CrearInterfazVida()
+    {
+        if (barraResistencia == null)
+            return;
+
+        RectTransform resistenciaRect = barraResistencia.GetComponent<RectTransform>();
+        Transform padre = resistenciaRect.parent;
+        GameObject copia = Instantiate(barraResistencia.gameObject, padre, false);
+        copia.name = "Barra de vida";
+        RectTransform vidaRect = copia.GetComponent<RectTransform>();
+        vidaRect.anchorMin = vidaRect.anchorMax = new Vector2(0f, 0f);
+        vidaRect.pivot = new Vector2(0f, 0f);
+        vidaRect.anchoredPosition = new Vector2(24f, 40f);
+        resistenciaRect.anchoredPosition = new Vector2(24f, 24f);
+
+        barraVida = copia.GetComponent<Slider>();
+        barraVida.minValue = 0;
+        barraVida.maxValue = vidaMaxima;
+        barraVida.value = vida;
+        if (barraVida.fillRect != null)
+            rellenoVida = barraVida.fillRect.GetComponent<Image>();
+        ActualizarColorVida();
+
+        TMP_Text plantilla = FindFirstObjectByType<TextMeshProUGUI>();
+        if (plantilla != null)
+        {
+            CrearEtiqueta(plantilla, padre, "Vida", 38f);
+            CrearEtiqueta(plantilla, padre, "Stamina", 22f);
+        }
+
+        var overlayObject = new GameObject("Destello de daño", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        RectTransform overlayRect = overlayObject.GetComponent<RectTransform>();
+        overlayRect.SetParent(padre, false);
+        overlayRect.anchorMin = Vector2.zero;
+        overlayRect.anchorMax = Vector2.one;
+        overlayRect.offsetMin = Vector2.zero;
+        overlayRect.offsetMax = Vector2.zero;
+        filtroRojo = overlayObject.GetComponent<Image>();
+        filtroRojo.color = Color.clear;
+        filtroRojo.raycastTarget = false;
+        overlayRect.SetAsLastSibling();
+    }
+
+    private TMP_Text CrearEtiqueta(TMP_Text plantilla, Transform padre, string texto, float y)
+    {
+        GameObject objeto = Instantiate(plantilla.gameObject, padre, false);
+        objeto.name = "Etiqueta " + texto;
+        TMP_Text etiqueta = objeto.GetComponent<TMP_Text>();
+        etiqueta.text = texto;
+        etiqueta.fontSize = 14f;
+        etiqueta.color = Color.white;
+        etiqueta.alignment = TextAlignmentOptions.MidlineLeft;
+        etiqueta.raycastTarget = false;
+
+        RectTransform rect = objeto.GetComponent<RectTransform>();
+        rect.anchorMin = rect.anchorMax = new Vector2(0f, 0f);
+        rect.pivot = new Vector2(0f, 0f);
+        rect.anchoredPosition = new Vector2(180f, y);
+        rect.sizeDelta = new Vector2(80f, 16f);
+        return etiqueta;
+    }
+
+    private void ActualizarEfectoDanio()
+    {
+        if (filtroRojo == null)
+            return;
+
+        destelloRestante = Mathf.Max(0f, destelloRestante - Time.unscaledDeltaTime);
+        float alpha = destelloRestante > 0f
+            ? 0.42f * destelloRestante / 0.3f
+            : 0f;
+        if (vida < 20f)
+            alpha = Mathf.Max(alpha, 0.18f + 0.2f * (0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 8f)));
+
+        Color color = colorVida;
+        color.a = alpha;
+        filtroRojo.color = color;
+    }
+
+    private void ActualizarRegeneracion()
+    {
+        if (vida >= 50f)
+            return;
+
+        tiempoDesdeGolpe += Time.deltaTime;
+        if (tiempoDesdeGolpe < demoraRegeneracion)
+            return;
+
+        vida = Mathf.Min(50f, vida + regeneracionPorSegundo * Time.deltaTime);
+        if (barraVida != null)
+            barraVida.value = vida;
+        ActualizarColorVida();
+    }
+
+    private void ActualizarColorVida()
+    {
+        if (rellenoVida == null)
+            return;
+
+        rellenoVida.color = vida > 66f
+            ? new Color(0.2f, 0.8f, 0.25f, 1f)
+            : vida > 33f
+                ? new Color(1f, 0.55f, 0.08f, 1f)
+                : Color.red;
     }
 
     public void CambiarOcupacionVehiculo(bool dentro)

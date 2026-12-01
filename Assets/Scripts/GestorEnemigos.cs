@@ -640,7 +640,10 @@ public class GestorEnemigos : MonoBehaviour
 
                 if (controlado == null && reiniciarAlTocar)
                 {
-                    SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
+                    if (jugador != null)
+                        jugador.RecibirGolpeZombi();
+                    else
+                        SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
                     return;
                 }
             }

@@ -179,6 +179,7 @@ public class ArmaEnergia : MonoBehaviour
         balas = CapacidadCargador;
         reserva = CapacidadReserva;
         tiempoRecargaRestante = 0f;
+        controlador?.RestaurarVidaCompleta();
         RestaurarPosicionTrasRecarga();
         ActualizarContador();
     }
