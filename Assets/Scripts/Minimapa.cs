@@ -9,11 +9,13 @@ public sealed class Minimapa : MonoBehaviour
     [SerializeField] private RectTransform marcador;
     [SerializeField] private Rect limites;
 
-    private Texture2D puntoAmarillo;
+    private Texture2D texturaPunto;
+    private RawImage ultimaZombi;
+    private GestorEnemigos gestor;
 
     private void Start()
     {
-        if (plano == null || marcador == null || CajaMunicion.Cajas.Count == 0)
+        if (plano == null || marcador == null)
             return;
 
         const int tamano = 12;
@@ -24,27 +26,44 @@ public sealed class Minimapa : MonoBehaviour
             float distancia = Vector2.Distance(new Vector2(x, y), new Vector2(5.5f, 5.5f));
             if (distancia <= 5.5f)
                 pixeles[y * tamano + x] = distancia <= 4.3f
-                    ? new Color32(255, 215, 54, 255)
-                    : new Color32(34, 29, 12, 255);
+                    ? new Color32(255, 255, 255, 255)
+                    : new Color32(30, 30, 30, 255);
         }
-        puntoAmarillo = new Texture2D(tamano, tamano, TextureFormat.RGBA32, false);
-        puntoAmarillo.wrapMode = TextureWrapMode.Clamp;
-        puntoAmarillo.SetPixels32(pixeles);
-        puntoAmarillo.Apply(false, true);
+        texturaPunto = new Texture2D(tamano, tamano, TextureFormat.RGBA32, false);
+        texturaPunto.wrapMode = TextureWrapMode.Clamp;
+        texturaPunto.SetPixels32(pixeles);
+        texturaPunto.Apply(false, true);
 
         foreach (CajaMunicion caja in CajaMunicion.Cajas)
         {
-            var punto = new GameObject("Munición · " + caja.name, typeof(RectTransform), typeof(RawImage))
-                .GetComponent<RawImage>();
-            punto.gameObject.layer = plano.gameObject.layer;
-            punto.rectTransform.SetParent(plano, false);
-            punto.rectTransform.anchorMin = punto.rectTransform.anchorMax = Normalizar(caja.transform.position);
-            punto.rectTransform.anchoredPosition = Vector2.zero;
-            punto.rectTransform.sizeDelta = new Vector2(7f, 7f);
-            punto.rectTransform.SetSiblingIndex(marcador.GetSiblingIndex());
-            punto.texture = puntoAmarillo;
-            punto.raycastTarget = false;
+            RawImage punto = CrearPunto("Munición · " + caja.name, new Color32(255, 215, 54, 255), 7f);
+            SituarPunto(punto, caja.transform.position);
         }
+
+        ultimaZombi = CrearPunto("Última zombi chica", new Color32(255, 65, 65, 255), 9f);
+        ultimaZombi.enabled = false;
+        gestor = jugador != null ? jugador.GetComponent<GestorEnemigos>() : null;
+    }
+
+    private RawImage CrearPunto(string nombre, Color color, float tamano)
+    {
+        var punto = new GameObject(nombre, typeof(RectTransform), typeof(RawImage)).GetComponent<RawImage>();
+        punto.gameObject.layer = plano.gameObject.layer;
+        punto.rectTransform.SetParent(plano, false);
+        punto.rectTransform.anchoredPosition = Vector2.zero;
+        punto.rectTransform.sizeDelta = Vector2.one * tamano;
+        punto.rectTransform.SetSiblingIndex(marcador.GetSiblingIndex());
+        punto.texture = texturaPunto;
+        punto.color = color;
+        punto.raycastTarget = false;
+        return punto;
+    }
+
+    private void SituarPunto(RawImage punto, Vector3 posicion)
+    {
+        Vector2 ancla = Normalizar(posicion);
+        punto.rectTransform.anchorMin = punto.rectTransform.anchorMax = ancla;
+        punto.rectTransform.anchoredPosition = Vector2.zero;
     }
 
     private Vector2 Normalizar(Vector3 posicion) => new Vector2(
@@ -55,6 +74,14 @@ public sealed class Minimapa : MonoBehaviour
     {
         if (jugador == null || plano == null || marcador == null)
             return;
+
+        if (ultimaZombi != null)
+        {
+            Transform objetivoRojo = gestor != null ? gestor.UltimaZombiDeRonda : null;
+            ultimaZombi.enabled = objetivoRojo != null;
+            if (objetivoRojo != null)
+                SituarPunto(ultimaZombi, objetivoRojo.position);
+        }
 
         Transform objetivo = jugador.ZombiControlado != null ? jugador.ZombiControlado : jugador.transform;
         Vector2 normalizada = Normalizar(objetivo.position);
@@ -70,7 +97,7 @@ public sealed class Minimapa : MonoBehaviour
     }
     private void OnDestroy()
     {
-        if (puntoAmarillo != null)
-            Destroy(puntoAmarillo);
+        if (texturaPunto != null)
+            Destroy(texturaPunto);
     }
 }

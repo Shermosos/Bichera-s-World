@@ -31,6 +31,88 @@ public class MontajeVehiculo : MonoBehaviour
     private float radioCapsula;
     private float alturaCapsula;
     private bool ocupada;
+    private Transform conductoraZombi;
+    private Collider[] collidersConductora;
+    private bool[] colisionesIgnoradas;
+    private Animator animadorConductora;
+    private bool movimientoRaizConductora;
+
+    private bool Disponible => isActiveAndEnabled && camioneta != null && camioneta.isActiveAndEnabled &&
+        asiento != null && salida != null && !ocupada && conductoraZombi == null;
+
+    internal static MontajeVehiculo BuscarCamionetaLibre(Vector3 origen, float alcance)
+    {
+        MontajeVehiculo cercana = null;
+        float distanciaMinima = alcance * alcance;
+        foreach (MontajeVehiculo vehiculo in vehiculos)
+        {
+            if (!vehiculo.Disponible)
+                continue;
+
+            float distancia = (vehiculo.salida.position - origen).sqrMagnitude;
+            if (distancia < distanciaMinima)
+            {
+                distanciaMinima = distancia;
+                cercana = vehiculo;
+            }
+        }
+        return cercana;
+    }
+
+    internal Vector3 AccesoConductora => salida.position;
+
+    internal bool MontarZombi(Transform zombi, PlayerController objetivo)
+    {
+        if (!Disponible || objetivo == null || (salida.position - zombi.position).sqrMagnitude > 2.2f * 2.2f)
+            return false;
+
+        conductoraZombi = zombi;
+        animadorConductora = zombi.GetComponentInChildren<Animator>();
+        if (animadorConductora != null)
+        {
+            movimientoRaizConductora = animadorConductora.applyRootMotion;
+            animadorConductora.applyRootMotion = false;
+        }
+        var chasis = GetComponent<BoxCollider>();
+        collidersConductora = zombi.GetComponentsInChildren<Collider>();
+        colisionesIgnoradas = new bool[collidersConductora.Length];
+        for (int i = 0; i < collidersConductora.Length; i++)
+        {
+            Collider collider = collidersConductora[i];
+            colisionesIgnoradas[i] = Physics.GetIgnoreCollision(chasis, collider);
+            Physics.IgnoreCollision(chasis, collider);
+        }
+        PosicionarConductoraZombi();
+        camioneta.ConducirContra(zombi, objetivo);
+        return true;
+    }
+
+    internal void DesmontarZombi(Transform zombi)
+    {
+        if (!ReferenceEquals(conductoraZombi, zombi) || collidersConductora == null)
+            return;
+
+        if (zombi != null && salida != null)
+            zombi.SetPositionAndRotation(salida.position, Quaternion.Euler(0f, transform.eulerAngles.y, 0f));
+        var chasis = GetComponent<BoxCollider>();
+        for (int i = 0; i < collidersConductora.Length; i++)
+            if (collidersConductora[i] != null)
+                Physics.IgnoreCollision(chasis, collidersConductora[i], colisionesIgnoradas[i]);
+
+        if (animadorConductora != null)
+            animadorConductora.applyRootMotion = movimientoRaizConductora;
+        conductoraZombi = null;
+        animadorConductora = null;
+        collidersConductora = null;
+        colisionesIgnoradas = null;
+        if (camioneta != null)
+            camioneta.CambiarOcupacion(false);
+    }
+
+    private void PosicionarConductoraZombi()
+    {
+        conductoraZombi.SetPositionAndRotation(asiento.position - transform.up * 0.72f, asiento.rotation);
+    }
     private bool saltoActivo;
     private bool armaActiva;
     private bool miraActiva;
@@ -46,6 +128,7 @@ public class MontajeVehiculo : MonoBehaviour
     void OnDisable()
     {
         vehiculos.Remove(this);
+        DesmontarZombi(conductoraZombi);
         if (ocupada)
             ApagarRadio();
         if (vehiculos.Count == 0 && aviso != null)
@@ -120,7 +203,7 @@ public class MontajeVehiculo : MonoBehaviour
             if (vehiculo.ocupada)
                 return vehiculo;
 
-            if (vehiculo.jugador != jugador || !jugador.isActiveAndEnabled || jugador.ZombiControlado != null)
+            if (!vehiculo.Disponible || vehiculo.jugador != jugador || !jugador.isActiveAndEnabled || jugador.ZombiControlado != null)
                 continue;
 
             float distancia = (jugador.transform.position - vehiculo.asiento.position).sqrMagnitude;
@@ -188,6 +271,9 @@ public class MontajeVehiculo : MonoBehaviour
 
     bool Montar()
     {
+        if (!Disponible)
+            return false;
+
         cuerpoJugador = jugador.GetComponent<Rigidbody>();
         if (cuerpoJugador == null)
             return false;
@@ -293,6 +379,11 @@ public class MontajeVehiculo : MonoBehaviour
 
     void LateUpdate()
     {
+        if (conductoraZombi != null)
+            PosicionarConductoraZombi();
+        else if (collidersConductora != null)
+            DesmontarZombi(conductoraZombi);
+
         if (!ocupada)
             return;
 

@@ -1,5 +1,8 @@
+using System.Collections;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.SceneManagement;
 
 [RequireComponent(typeof(Rigidbody), typeof(BoxCollider))]
 public class CarController : MonoBehaviour
@@ -26,6 +29,7 @@ public class CarController : MonoBehaviour
     public float maxSteerAngle = 30f;
     [SerializeField, Min(1f)] private float velocidadMaxima = 18f;
     [SerializeField] private bool ajustarAlSueloAlIniciar;
+    [SerializeField, Min(0f)] private float alturaBordillo = 0.28f;
 
     [Header("Audio")]
     [SerializeField] private AudioClip sonidoMotor;
@@ -44,6 +48,28 @@ public class CarController : MonoBehaviour
     private bool handbrake;
     private bool ocupado;
     private float avanceAntesDelContacto;
+    private Transform conductoraIA;
+    private PlayerController objetivoIA;
+    private float marchaAtrasHasta;
+    private float giroMarchaAtras;
+    private bool atropelloIA;
+    private float siguienteDecisionIA;
+    private const float DeceleracionIA = 5f;
+    private static readonly float[] GirosIA = { 0f, -0.33f, 0.33f, -0.67f, 0.67f, -1f, 1f };
+    private readonly List<Vector3> caminoIA = new();
+    private readonly List<Vector3> caminoNuevoIA = new();
+    private Coroutine calculoRutaIA;
+    private int puntoRutaIA;
+    private float consultarRutaDesde;
+    private float comprobarProgresoDesde;
+    private Vector3 ultimaPosicionIA;
+    private Vector3 destinoPlanificadoIA;
+    private Vector3 ultimaPosicionObjetivoIA;
+    private Vector3 velocidadObjetivoIA;
+    private float ultimaMuestraObjetivoIA;
+    private Vector3 bloqueoIA;
+    private float recordarBloqueoHasta;
+    private readonly RaycastHit[] obstaculosIA = new RaycastHit[24];
     private readonly Collider[] contactosFrontales = new Collider[24];
 
     private void Awake()
@@ -128,6 +154,12 @@ public class CarController : MonoBehaviour
     public void CambiarOcupacion(bool tieneConductor, GestorEnemigos enemigos = null)
     {
         ocupado = tieneConductor;
+        LimpiarRutaIA();
+        conductoraIA = null;
+        objetivoIA = null;
+        marchaAtrasHasta = 0f;
+        siguienteDecisionIA = 0f;
+        atropelloIA = false;
         gestorEnemigos = tieneConductor ? enemigos : null;
         acceleration = 0f;
         steering = 0f;
@@ -142,6 +174,254 @@ public class CarController : MonoBehaviour
             audioMotor.Stop();
     }
 
+    internal void ConducirContra(Transform conductora, PlayerController objetivo)
+    {
+        CambiarOcupacion(true);
+        conductoraIA = conductora;
+        objetivoIA = objetivo;
+        ultimaPosicionIA = transform.position;
+        comprobarProgresoDesde = Time.time + 2.5f;
+        ultimaPosicionObjetivoIA = objetivo.transform.position;
+        ultimaMuestraObjetivoIA = Time.time;
+    }
+
+    private void LimpiarRutaIA()
+    {
+        if (calculoRutaIA != null)
+            StopCoroutine(calculoRutaIA);
+        calculoRutaIA = null;
+        caminoIA.Clear();
+        caminoNuevoIA.Clear();
+        puntoRutaIA = 0;
+        consultarRutaDesde = 0f;
+        recordarBloqueoHasta = 0f;
+        velocidadObjetivoIA = Vector3.zero;
+    }
+
+    private Vector3 ElegirDestinoIA(Vector3 frente, float velocidad)
+    {
+        Vector3 objetivo = objetivoIA.transform.position;
+        float distancia = Vector3.ProjectOnPlane(objetivo - transform.position, Vector3.up).magnitude;
+        float intervalo = Time.time - ultimaMuestraObjetivoIA;
+        if (intervalo >= 0.08f)
+        {
+            Vector3 cambio = Vector3.ProjectOnPlane(objetivo - ultimaPosicionObjetivoIA, Vector3.up);
+            velocidadObjetivoIA = Vector3.Lerp(velocidadObjetivoIA,
+                Vector3.ClampMagnitude(cambio / intervalo, 22f), 0.35f);
+            ultimaMuestraObjetivoIA = Time.time;
+            ultimaPosicionObjetivoIA = objetivo;
+        }
+
+        // Adelanta la intercepción en rectas sin sobrepasar al jugador de cerca.
+        Vector3 previsto = objetivo + Vector3.ClampMagnitude(
+            velocidadObjetivoIA * Mathf.Clamp((distancia - 6f) / 22f, 0f, 1.3f), 14f);
+        if (Time.time >= comprobarProgresoDesde)
+        {
+            bool atascada = distancia > 8f &&
+                Vector3.ProjectOnPlane(transform.position - ultimaPosicionIA, Vector3.up).sqrMagnitude < 4f;
+            if (atascada)
+            {
+                bloqueoIA = transform.position + frente * 5f;
+                recordarBloqueoHasta = Time.time + 7f;
+                consultarRutaDesde = 0f;
+            }
+            ultimaPosicionIA = transform.position;
+            comprobarProgresoDesde = Time.time + 2.5f;
+        }
+
+        RutaCamioneta mapa = RutaCamioneta.Actual();
+        if (Time.time >= consultarRutaDesde && calculoRutaIA == null)
+        {
+            bool recuerdaBloqueo = Time.time < recordarBloqueoHasta;
+            bool viaDirecta = distancia <= 34f && !recuerdaBloqueo && mapa.TramoLibre(transform.position, objetivo);
+            if (viaDirecta)
+            {
+                caminoIA.Clear();
+                puntoRutaIA = 0;
+                consultarRutaDesde = Time.time + 0.7f;
+            }
+            else if (puntoRutaIA >= caminoIA.Count || recuerdaBloqueo ||
+                (previsto - destinoPlanificadoIA).sqrMagnitude >= 100f)
+            {
+                destinoPlanificadoIA = previsto;
+                calculoRutaIA = StartCoroutine(CalcularRutaIA(mapa, previsto, recuerdaBloqueo ? bloqueoIA : null));
+                consultarRutaDesde = Time.time + 1.4f;
+            }
+            else
+                consultarRutaDesde = Time.time + 0.7f;
+        }
+
+        while (puntoRutaIA < caminoIA.Count)
+        {
+            float distanciaPunto = Vector3.ProjectOnPlane(
+                caminoIA[puntoRutaIA] - transform.position, Vector3.up).sqrMagnitude;
+            if (distanciaPunto >= 16f)
+                break;
+            if (distanciaPunto > 2.25f && puntoRutaIA + 1 < caminoIA.Count &&
+                !mapa.TramoLibre(transform.position, caminoIA[puntoRutaIA + 1]))
+                break;
+            puntoRutaIA++;
+        }
+
+        if (puntoRutaIA >= caminoIA.Count)
+            return distancia < 18f ? objetivo : previsto;
+
+        // Solo se cortan esquinas si la carrocería cabe por todo el segmento.
+        float alcance = Mathf.Lerp(7f, 18f, Mathf.Abs(velocidad) / 12f);
+        int elegido = puntoRutaIA;
+        for (int i = puntoRutaIA + 1; i < Mathf.Min(caminoIA.Count, puntoRutaIA + 5); i++)
+        {
+            if ((caminoIA[i] - transform.position).sqrMagnitude > alcance * alcance ||
+                !mapa.TramoLibre(transform.position, caminoIA[i]))
+                break;
+            elegido = i;
+        }
+        puntoRutaIA = elegido;
+        return caminoIA[puntoRutaIA];
+    }
+
+    private IEnumerator CalcularRutaIA(RutaCamioneta mapa, Vector3 destino, Vector3? bloqueo)
+    {
+        yield return null;
+        yield return mapa.Buscar(transform.position, destino, bloqueo, caminoNuevoIA);
+        caminoIA.Clear();
+        caminoIA.AddRange(caminoNuevoIA);
+        puntoRutaIA = 0;
+        calculoRutaIA = null;
+    }
+
+    private void ActualizarConduccionIA(float velocidad)
+    {
+        if (Time.time < siguienteDecisionIA)
+            return;
+
+        siguienteDecisionIA = Time.time + 0.1f;
+        Vector3 frente = Vector3.ProjectOnPlane(transform.forward, Vector3.up).normalized;
+        Vector3 destino = Vector3.ProjectOnPlane(ElegirDestinoIA(frente, velocidad) - transform.position, Vector3.up);
+        float angulo = Vector3.SignedAngle(frente, destino, Vector3.up);
+        if (Time.time < marchaAtrasHasta)
+        {
+            float espacioDetras = DistanciaLibreIA(frente, giroMarchaAtras, -1f, 5f, velocidad, out _);
+            AplicarVelocidadIA(-Mathf.Min(3f, VelocidadSeguraIA(espacioDetras, velocidad)), velocidad, giroMarchaAtras);
+            return;
+        }
+
+        float anticipacion = Mathf.Clamp(6f + velocidad * 0.35f +
+            Mathf.Max(0f, velocidad) * Mathf.Max(0f, velocidad) / (2f * DeceleracionIA), 8f, 24f);
+        Vector3 direccionObjetivo = destino.normalized;
+        float mejorPuntuacion = float.NegativeInfinity;
+        float mejorGiro = 0f;
+        float mejorEspacio = 0f;
+        foreach (float giro in GirosIA)
+        {
+            float libre = DistanciaLibreIA(frente, giro, 1f, anticipacion, velocidad, out Vector3 avance);
+            float progreso = Vector3.Dot(avance.normalized, direccionObjetivo);
+            float puntuacion = libre / anticipacion * 10f + progreso * 4f - Mathf.Abs(giro - steering) * 0.65f;
+            if (puntuacion <= mejorPuntuacion)
+                continue;
+
+            mejorPuntuacion = puntuacion;
+            mejorGiro = giro;
+            mejorEspacio = libre;
+        }
+
+        if (velocidad < 0.7f && (mejorEspacio < 2.6f || Mathf.Abs(angulo) > 115f))
+        {
+            float giroPreferido = angulo >= 0f ? -1f : 1f;
+            float librePreferido = DistanciaLibreIA(frente, giroPreferido, -1f, 5f, velocidad, out _);
+            float libreOpuesto = DistanciaLibreIA(frente, -giroPreferido, -1f, 5f, velocidad, out _);
+            if (Mathf.Max(librePreferido, libreOpuesto) > 2.2f)
+            {
+                giroMarchaAtras = librePreferido + 0.35f >= libreOpuesto ? giroPreferido : -giroPreferido;
+                marchaAtrasHasta = Time.time + 1f;
+                AplicarVelocidadIA(-2.5f, velocidad, giroMarchaAtras);
+                return;
+            }
+        }
+
+        float intensidadGiro = Mathf.Max(Mathf.Abs(mejorGiro), Mathf.InverseLerp(18f, 85f, Mathf.Abs(angulo)));
+        float limiteGiro = Mathf.Lerp(12f, 5f, intensidadGiro);
+        AplicarVelocidadIA(Mathf.Min(limiteGiro, VelocidadSeguraIA(mejorEspacio, velocidad)), velocidad, mejorGiro);
+    }
+
+    private static float VelocidadSeguraIA(float distancia, float velocidad)
+    {
+        float espacioFrenado = Mathf.Max(0f, distancia - 1.4f - Mathf.Abs(velocidad) * 0.25f);
+        return Mathf.Sqrt(2f * DeceleracionIA * espacioFrenado);
+    }
+
+    private void AplicarVelocidadIA(float objetivo, float velocidad, float giro)
+    {
+        steering = giro;
+        bool sentidosOpuestos = Mathf.Abs(velocidad) > 0.6f && velocidad * objetivo < 0f;
+        handbrake = sentidosOpuestos || Mathf.Abs(velocidad) > Mathf.Abs(objetivo) + 0.45f ||
+            Mathf.Abs(objetivo) < 0.15f;
+        acceleration = handbrake ? 0f : Mathf.Clamp((objetivo - velocidad) * 0.55f, -0.75f, 1f);
+    }
+
+    private float DistanciaLibreIA(Vector3 frente, float giro, float sentido, float alcance,
+        float velocidad, out Vector3 avance)
+    {
+        Vector3 escala = transform.lossyScale;
+        Vector3 semiejes = Vector3.Scale(chasis.size * 0.5f, escala);
+        // Se deja margen lateral y se levanta la base para distinguir bordillos del firme.
+        float margenInferior = Mathf.Min(0.35f, semiejes.y * 0.45f);
+        Vector3 centro = transform.TransformPoint(chasis.center) + Vector3.up * margenInferior;
+        semiejes.x += 0.2f;
+        semiejes.y -= margenInferior;
+        semiejes.z += 0.1f;
+        float distanciaEjes = Mathf.Max(1f, Vector3.Dot(frontLeft.transform.position - rearLeft.transform.position, frente));
+        float reduccionGiro = Mathf.Lerp(1f, 0.45f, Mathf.Abs(velocidad) / velocidadMaxima);
+        float direccionRueda = giro * maxSteerAngle * reduccionGiro * Mathf.Deg2Rad;
+        float gradosPorMetro = Mathf.Tan(direccionRueda) / distanciaEjes * Mathf.Rad2Deg * sentido;
+        float recorrida = 0f;
+        avance = Vector3.zero;
+
+        while (recorrida < alcance - 0.01f)
+        {
+            float tramo = Mathf.Min(2f, alcance - recorrida);
+            float giroTramo = gradosPorMetro * tramo;
+            Quaternion orientacion = Quaternion.AngleAxis(giroTramo * 0.5f, Vector3.up) * Quaternion.LookRotation(frente);
+            Vector3 direccion = orientacion * Vector3.forward * sentido;
+            float libre = BarrerCarroceria(centro, semiejes, orientacion, direccion, tramo);
+            Vector3 desplazamiento = direccion * libre;
+            avance += desplazamiento;
+            centro += desplazamiento;
+            recorrida += libre;
+            if (libre < tramo)
+                return recorrida;
+
+            frente = Quaternion.AngleAxis(giroTramo, Vector3.up) * frente;
+        }
+        return recorrida;
+    }
+
+    private float BarrerCarroceria(Vector3 centro, Vector3 semiejes, Quaternion orientacion, Vector3 direccion, float tramo)
+    {
+        RaycastHit[] impactos = obstaculosIA;
+        int cantidad = Physics.BoxCastNonAlloc(centro, semiejes, direccion, impactos, orientacion,
+            tramo, ~0, QueryTriggerInteraction.Ignore);
+        if (cantidad == impactos.Length)
+        {
+            impactos = Physics.BoxCastAll(centro, semiejes, direccion, orientacion, tramo, ~0,
+                QueryTriggerInteraction.Ignore);
+            cantidad = impactos.Length;
+        }
+
+        float libre = tramo;
+        for (int i = 0; i < cantidad; i++)
+        {
+            RaycastHit hit = impactos[i];
+            Transform objeto = hit.collider.transform;
+            if (objeto.IsChildOf(transform) || (conductoraIA != null && objeto.IsChildOf(conductoraIA)) ||
+                objeto.IsChildOf(objetivoIA.transform) || hit.normal.y > 0.65f)
+                continue;
+
+            libre = Mathf.Min(libre, hit.distance);
+        }
+        return libre;
+    }
+
     private void OnEnable()
     {
         if (moveAction != null)
@@ -153,6 +433,7 @@ public class CarController : MonoBehaviour
 
     private void OnDisable()
     {
+        LimpiarRutaIA();
         if (audioMotor != null)
             audioMotor.Stop();
 
@@ -166,6 +447,9 @@ public class CarController : MonoBehaviour
     private void Update()
     {
         if (!ocupado)
+            return;
+
+        if (objetivoIA != null)
             return;
 
         Keyboard teclado = Keyboard.current;
@@ -200,10 +484,15 @@ public class CarController : MonoBehaviour
     private void FixedUpdate()
     {
         // Motor trasero
-        bool frenando = !ocupado || handbrake;
         float velocidadLongitudinal = Vector3.Dot(rb.linearVelocity, transform.forward);
+        if (objetivoIA != null)
+            ActualizarConduccionIA(velocidadLongitudinal);
+        bool frenando = !ocupado || handbrake;
         avanceAntesDelContacto = velocidadLongitudinal;
         ComprobarParachoques();
+        if (!frenando && Mathf.Abs(acceleration) > 0.1f && Mathf.Abs(velocidadLongitudinal) < 9f)
+            AyudarASubirBordillo(velocidadLongitudinal);
+
         bool limitaMotor = Mathf.Abs(velocidadLongitudinal) >= velocidadMaxima &&
             velocidadLongitudinal * acceleration > 0f;
         float parMotor = frenando || limitaMotor ? 0f : acceleration * motorForce;
@@ -232,17 +521,83 @@ public class CarController : MonoBehaviour
         UpdateWheel(rearRight, rearRightModel);
     }
 
+    private void AyudarASubirBordillo(float velocidad)
+    {
+        if (alturaBordillo <= 0f || velocidad * acceleration < -0.5f ||
+            Vector3.Dot(transform.up, Vector3.up) < 0.85f)
+            return;
+
+        Vector3 direccion = Vector3.ProjectOnPlane(transform.forward, Vector3.up).normalized;
+        direccion *= Mathf.Sign(acceleration);
+        float alcance = 0.58f + Mathf.Abs(velocidad) * Time.fixedDeltaTime;
+        float altura = 0f;
+        Vector3 apoyo = Vector3.zero;
+        int ruedas = 0;
+
+        ComprobarBordillo(frontLeft, direccion, alcance, ref altura, ref apoyo, ref ruedas);
+        ComprobarBordillo(frontRight, direccion, alcance, ref altura, ref apoyo, ref ruedas);
+        ComprobarBordillo(rearLeft, direccion, alcance, ref altura, ref apoyo, ref ruedas);
+        ComprobarBordillo(rearRight, direccion, alcance, ref altura, ref apoyo, ref ruedas);
+        if (ruedas == 0)
+            return;
+
+        apoyo /= ruedas;
+        float velocidadVertical = Vector3.Dot(rb.GetPointVelocity(apoyo), Vector3.up);
+        float impulso = Mathf.Clamp((altura * 6f - velocidadVertical) * 13f, 0f, 20f);
+        rb.AddForceAtPosition(Vector3.up * impulso, apoyo, ForceMode.Acceleration);
+    }
+
+    private void ComprobarBordillo(WheelCollider rueda, Vector3 direccion, float alcance,
+        ref float altura, ref Vector3 apoyo, ref int ruedas)
+    {
+        if (!rueda.GetGroundHit(out WheelHit suelo) || suelo.normal.y < 0.75f)
+            return;
+
+        Vector3 origen = suelo.point + Vector3.up * 0.055f;
+        if (!ProyectilEnergia.BuscarImpacto(origen, direccion, alcance, transform, conductoraIA, out RaycastHit frente) ||
+            Mathf.Abs(frente.normal.y) > 0.6f || frente.collider.attachedRigidbody != null ||
+            frente.collider.GetComponentInParent<VidaZombi>() != null ||
+            frente.collider.GetComponentInParent<AlarmaVehiculo>() != null)
+            return;
+
+        Vector3 encima = frente.point + direccion * 0.14f;
+        encima.y = suelo.point.y + alturaBordillo + 0.05f;
+        if (!ProyectilEnergia.BuscarImpacto(encima, Vector3.down, alturaBordillo, transform, conductoraIA, out RaycastHit cima) ||
+            cima.collider != frente.collider || cima.normal.y < 0.8f)
+            return;
+
+        float desnivel = cima.point.y - suelo.point.y;
+        if (desnivel < 0.06f || desnivel > alturaBordillo)
+            return;
+
+        altura = Mathf.Max(altura, desnivel);
+        apoyo += rueda.transform.position;
+        ruedas++;
+    }
+
     private void OnCollisionEnter(Collision collision)
     {
         if (ocupado)
             collision.collider.GetComponentInParent<AlarmaVehiculo>()?.Activar();
 
+        ComprobarAtropelloJugador(collision.collider);
         ComprobarAtropello(collision);
     }
 
     private void OnCollisionStay(Collision collision)
     {
+        ComprobarAtropelloJugador(collision.collider);
         ComprobarAtropello(collision);
+    }
+
+    private void ComprobarAtropelloJugador(Collider contacto)
+    {
+        if (objetivoIA == null || atropelloIA || Mathf.Abs(avanceAntesDelContacto) < 1.5f ||
+            !contacto.transform.IsChildOf(objetivoIA.transform) || objetivoIA.DentroVehiculo)
+            return;
+
+        atropelloIA = true;
+        SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
     }
 
     private void ComprobarAtropello(Collision collision)

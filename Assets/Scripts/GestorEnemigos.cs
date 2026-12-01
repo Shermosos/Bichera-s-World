@@ -62,6 +62,10 @@ public class GestorEnemigos : MonoBehaviour
     class Enemigo
     {
         public GameObject cuerpo;
+        public bool esZombiChica;
+        public MontajeVehiculo camioneta;
+        public MontajeVehiculo camionetaBuscada;
+        public float buscarCamionetaDesde;
 
         public bool persiguiendo;
         public Vector3 centro;
@@ -90,6 +94,18 @@ public class GestorEnemigos : MonoBehaviour
     private const int AparicionesPorFotograma = 5;
 
     public int RondaActual => rondaActual;
+    internal Transform UltimaZombiDeRonda
+    {
+        get
+        {
+            if (rondas.Length == 0 || esperandoZona || pendientesAparicion != 0 || enemigos.Count != 1)
+                return null;
+
+            Enemigo ultima = enemigos[0];
+            return ultima.esZombiChica && ultima.cuerpo != null ? ultima.cuerpo.transform : null;
+        }
+    }
+
     private int balasPosesion;
 
     void Start()
@@ -283,6 +299,9 @@ public class GestorEnemigos : MonoBehaviour
 
     void OnDestroy()
     {
+        foreach (Enemigo enemigo in enemigos)
+            if (enemigo.camioneta != null && enemigo.cuerpo != null)
+                enemigo.camioneta.DesmontarZombi(enemigo.cuerpo.transform);
         if (materialCirculo != null)
             Destroy(materialCirculo);
     }
@@ -522,7 +541,11 @@ public class GestorEnemigos : MonoBehaviour
         cuerpo.transform.rotation = Quaternion.Euler(0f, Random.Range(0f, 360f), 0f);
         cuerpo.AddComponent<VidaZombi>().Inicializar(this, b.max.y - cuerpo.transform.position.y);
 
-        Enemigo nuevoEnemigo = new Enemigo { cuerpo = cuerpo };
+        Enemigo nuevoEnemigo = new Enemigo
+        {
+            cuerpo = cuerpo,
+            esZombiChica = enemigoAlternativo != null && prefab == enemigoAlternativo
+        };
         IniciarPatrulla(nuevoEnemigo);
         enemigos.Add(nuevoEnemigo);
     }
@@ -537,6 +560,8 @@ public class GestorEnemigos : MonoBehaviour
         if (jugador != null && jugador.ZombiControlado == e.cuerpo.transform)
             jugador.ControlarZombi(null);
 
+        if (e.camioneta != null)
+            e.camioneta.DesmontarZombi(e.cuerpo.transform);
         ReproducirMuerteZombi(e.cuerpo.transform.position);
         enemigos.Remove(e);
         e.cuerpo.SetActive(false);
@@ -585,9 +610,21 @@ public class GestorEnemigos : MonoBehaviour
             Transform t = e.cuerpo.transform;
             if (controlado == t)
             {
+                if (e.camioneta != null)
+                {
+                    e.camioneta.DesmontarZombi(t);
+                    e.camioneta = null;
+                }
                 e.persiguiendo = true;
                 continue;
             }
+
+            if (e.camioneta != null && e.camioneta.isActiveAndEnabled)
+                continue;
+            e.camioneta = null;
+
+            if (e.esZombiChica && Time.deltaTime > 0f && BuscarYMontarCamioneta(e))
+                continue;
 
             Vector3 direccion = posicionObjetivo - t.position;
             direccion.y = 0f;
@@ -637,6 +674,47 @@ public class GestorEnemigos : MonoBehaviour
             if (distancia > distanciaParada)
                 t.position += direccion.normalized * velocidad * Time.deltaTime;
         }
+    }
+
+    private bool BuscarYMontarCamioneta(Enemigo enemigo)
+    {
+        Transform zombi = enemigo.cuerpo.transform;
+        if (Time.time >= enemigo.buscarCamionetaDesde)
+        {
+            enemigo.camionetaBuscada = MontajeVehiculo.BuscarCamionetaLibre(zombi.position, 70f);
+            enemigo.buscarCamionetaDesde = Time.time + 0.6f;
+        }
+
+        MontajeVehiculo candidata = enemigo.camionetaBuscada;
+        if (candidata == null || !candidata.isActiveAndEnabled)
+            return false;
+
+        if (candidata.MontarZombi(zombi, jugador))
+        {
+            enemigo.camioneta = candidata;
+            enemigo.camionetaBuscada = null;
+            return true;
+        }
+
+        Vector3 direccion = candidata.AccesoConductora - zombi.position;
+        direccion.y = 0f;
+        if (direccion.sqrMagnitude < 0.12f)
+            return false;
+
+        Vector3 avance = direccion.normalized;
+        if (ProyectilEnergia.BuscarImpacto(zombi.position + Vector3.up * 0.65f,
+            avance, 1.3f, zombi, null, out RaycastHit obstaculo))
+        {
+            Vector3 normal = Vector3.ProjectOnPlane(obstaculo.normal, Vector3.up).normalized;
+            Vector3 tangente = Vector3.Cross(Vector3.up, normal);
+            if (Vector3.Dot(tangente, avance) < -0.02f)
+                tangente = -tangente;
+            avance = (tangente + normal * 0.3f).normalized;
+        }
+
+        zombi.rotation = Quaternion.Slerp(zombi.rotation, Quaternion.LookRotation(avance), velocidadGiro * Time.deltaTime);
+        zombi.position += avance * Mathf.Min(velocidad * Time.deltaTime, direccion.magnitude);
+        return true;
     }
 
     // ---------- PATRULLA ----------
