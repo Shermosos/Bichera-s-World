@@ -251,6 +251,17 @@ public class ArmaEnergia : MonoBehaviour
             contadorBalas.enabled = visible;
     }
 
+    internal void MostrarTemporizadorControl(bool visible)
+    {
+        if (temporizadorControl == null)
+            return;
+
+        segundosControlMostrados = controlador != null ? controlador.SegundosControlRestantes : 0;
+        temporizadorControl.enabled = visible && segundosControlMostrados > 0;
+        if (temporizadorControl.enabled)
+            temporizadorControl.text = $"Control del zombi: {segundosControlMostrados} s";
+    }
+
     void Disparar(bool control, Transform zombi = null)
     {
         Color color = zombi != null ? Color.black : control ? colorControl : colorEnergia;
@@ -264,7 +275,7 @@ public class ArmaEnergia : MonoBehaviour
 
             Vector3 objetivo = cam.transform.position + dir * alcance;
             if (ProyectilEnergia.BuscarImpacto(cam.transform.position, dir, alcance,
-                jugador, zombi, out RaycastHit impacto))
+                jugador, zombi, out RaycastHit impacto, true))
                 objetivo = impacto.point;
             dir = (objetivo - origen).normalized;
         }
@@ -356,7 +367,8 @@ public class ProyectilEnergia : MonoBehaviour
         if (paso <= 0f)
             return;
 
-        if (BuscarImpacto(transform.position, dir, paso + 0.1f, ignorar, zombiEmisor, out RaycastHit impacto))
+        if (BuscarImpacto(transform.position, dir, paso + 0.1f, ignorar, zombiEmisor,
+            out RaycastHit impacto, true))
         {
             Impacto(impacto);
             return;
@@ -369,14 +381,15 @@ public class ProyectilEnergia : MonoBehaviour
     }
 
     internal static bool BuscarImpacto(Vector3 origen, Vector3 direccion, float distancia,
-        Transform jugador, Transform zombi, out RaycastHit impacto)
+        Transform jugador, Transform zombi, out RaycastHit impacto, bool incluirNeumaticos = false)
     {
         RaycastHit[] resultados = impactos;
         int cantidad = Physics.RaycastNonAlloc(origen, direccion, resultados, distancia,
-            ~0, QueryTriggerInteraction.Ignore);
+            ~0, incluirNeumaticos ? QueryTriggerInteraction.Collide : QueryTriggerInteraction.Ignore);
         if (cantidad == resultados.Length)
         {
-            resultados = Physics.RaycastAll(origen, direccion, distancia, ~0, QueryTriggerInteraction.Ignore);
+            resultados = Physics.RaycastAll(origen, direccion, distancia, ~0,
+                incluirNeumaticos ? QueryTriggerInteraction.Collide : QueryTriggerInteraction.Ignore);
             cantidad = resultados.Length;
         }
 
@@ -389,6 +402,9 @@ public class ProyectilEnergia : MonoBehaviour
                 continue;
 
             Transform objeto = candidato.collider.transform;
+            if (candidato.collider.isTrigger &&
+                (!incluirNeumaticos || !CarController.EsZonaImpactoNeumatico(candidato.collider)))
+                continue;
             if ((jugador != null && objeto.IsChildOf(jugador)) || (zombi != null && objeto.IsChildOf(zombi)))
                 continue;
 
@@ -400,6 +416,14 @@ public class ProyectilEnergia : MonoBehaviour
 
     void Impacto(RaycastHit hit)
     {
+        CarController camioneta = hit.collider.GetComponentInParent<CarController>();
+        if (camioneta != null && camioneta.DispararNeumatico(hit.collider))
+        {
+            CrearChispas(hit.point);
+            Finalizar();
+            return;
+        }
+
         hit.collider.GetComponentInParent<AlarmaVehiculo>()?.Activar();
 
         if (rondaPosesion >= 0)

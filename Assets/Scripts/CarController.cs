@@ -57,6 +57,10 @@ public class CarController : MonoBehaviour
     private float reducirPorBordilloHasta;
     private const float DeceleracionIA = 5f;
     private static readonly float[] GirosIA = { 0f, -0.33f, 0.33f, -0.67f, 0.67f, -1f, 1f };
+    private static readonly HashSet<Collider> zonasImpactoNeumaticos = new();
+    private readonly WheelCollider[] ruedas = new WheelCollider[4];
+    private readonly Transform[] modelosRueda = new Transform[4];
+    private readonly SphereCollider[] zonasNeumatico = new SphereCollider[4];
     private readonly List<Vector3> caminoIA = new();
     private readonly List<Vector3> caminoNuevoIA = new();
     private Coroutine calculoRutaIA;
@@ -111,6 +115,17 @@ public class CarController : MonoBehaviour
             return;
         }
 
+        ruedas[0] = frontLeft;
+        ruedas[1] = frontRight;
+        ruedas[2] = rearLeft;
+        ruedas[3] = rearRight;
+        modelosRueda[0] = frontLeftModel;
+        modelosRueda[1] = frontRightModel;
+        modelosRueda[2] = rearLeftModel;
+        modelosRueda[3] = rearRightModel;
+        for (int i = 0; i < ruedas.Length; i++)
+            CrearZonaImpactoNeumatico(i);
+
         if (sonidoMotor != null)
         {
             audioMotor = gameObject.AddComponent<AudioSource>();
@@ -150,6 +165,43 @@ public class CarController : MonoBehaviour
         suspension.damper = 4200f;
         rueda.suspensionSpring = suspension;
         return rueda;
+    }
+
+    private void CrearZonaImpactoNeumatico(int indice)
+    {
+        Transform modelo = modelosRueda[indice];
+        if (modelo == null || ruedas[indice] == null)
+            return;
+
+        var zona = new GameObject("Zona impacto neumático");
+        zona.layer = modelo.gameObject.layer;
+        zona.transform.SetParent(modelo, false);
+        SphereCollider collider = zona.AddComponent<SphereCollider>();
+        collider.isTrigger = true;
+        collider.radius = ruedas[indice].radius * 0.92f;
+        zonasNeumatico[indice] = collider;
+        zonasImpactoNeumaticos.Add(collider);
+    }
+
+    internal static bool EsZonaImpactoNeumatico(Collider collider) =>
+        collider != null && zonasImpactoNeumaticos.Contains(collider);
+
+    internal bool DispararNeumatico(Collider collider)
+    {
+        for (int i = 0; i < zonasNeumatico.Length; i++)
+        {
+            if (zonasNeumatico[i] != collider || !ruedas[i].enabled)
+                continue;
+
+            zonasImpactoNeumaticos.Remove(zonasNeumatico[i]);
+            zonasNeumatico[i].enabled = false;
+            ruedas[i].enabled = false;
+            if (modelosRueda[i] != null)
+                modelosRueda[i].gameObject.SetActive(false);
+            return true;
+        }
+
+        return false;
     }
 
     public void CambiarOcupacion(bool tieneConductor, GestorEnemigos enemigos = null)
@@ -585,6 +637,9 @@ public class CarController : MonoBehaviour
     private void ComprobarBordillo(WheelCollider rueda, Vector3 direccion, float alcance,
         ref float altura, ref Vector3 apoyo, ref int ruedas)
     {
+        if (rueda == null || !rueda.enabled)
+            return;
+
         float desnivel = DetectarBordillo(rueda, direccion, alcance);
         if (desnivel <= 0f)
             return;
@@ -596,7 +651,7 @@ public class CarController : MonoBehaviour
 
     private float DetectarBordillo(WheelCollider rueda, Vector3 direccion, float alcance)
     {
-        if (alturaBordillo <= 0f)
+        if (rueda == null || !rueda.enabled || alturaBordillo <= 0f)
             return 0f;
 
         // Usa el contacto real de la rueda cuando existe. Si la rueda queda colgando
@@ -718,12 +773,19 @@ public class CarController : MonoBehaviour
 
     private void UpdateWheel(WheelCollider wheel, Transform model)
     {
-        if (wheel == null || model == null)
+        if (wheel == null || !wheel.enabled || model == null)
             return;
 
         wheel.GetWorldPose(out Vector3 position, out Quaternion rotation);
 
         model.position = position;
         model.rotation = rotation;
+    }
+
+    private void OnDestroy()
+    {
+        foreach (SphereCollider zona in zonasNeumatico)
+            if (zona != null)
+                zonasImpactoNeumaticos.Remove(zona);
     }
 }

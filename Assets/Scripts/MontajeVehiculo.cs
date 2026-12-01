@@ -31,6 +31,10 @@ public class MontajeVehiculo : MonoBehaviour
     private float radioCapsula;
     private float alturaCapsula;
     private bool ocupada;
+    private RectTransform avisoRect;
+    private Vector2 avisoAnclaMinOriginal;
+    private Vector2 avisoAnclaMaxOriginal;
+    private Vector2 avisoPosicionOriginal;
     private Transform conductoraZombi;
     private Collider[] collidersConductora;
     private bool[] colisionesIgnoradas;
@@ -284,6 +288,14 @@ public class MontajeVehiculo : MonoBehaviour
         if (aviso == null)
             aviso = GameObject.Find("Aviso de Pickup")?.GetComponent<TMP_Text>();
 
+        if (aviso != null)
+        {
+            avisoRect = aviso.rectTransform;
+            avisoAnclaMinOriginal = avisoRect.anchorMin;
+            avisoAnclaMaxOriginal = avisoRect.anchorMax;
+            avisoPosicionOriginal = avisoRect.anchoredPosition;
+        }
+
         if (!camioneta.enabled || jugador == null || asiento == null || salida == null || camaraConduccion == null)
         {
             enabled = false;
@@ -441,9 +453,12 @@ public class MontajeVehiculo : MonoBehaviour
         {
             armaActiva = arma.gameObject.activeSelf;
             arma.MostrarContadorBalas(false);
+            arma.MostrarTemporizadorControl(false);
             arma.gameObject.SetActive(false);
         }
         gestorEnemigos?.MostrarContadorPosesion(false);
+        jugador.MostrarBarraResistencia(false);
+        CambiarPosicionAvisoVehiculo(true);
         if (mira != null)
         {
             miraActiva = mira.enabled;
@@ -476,6 +491,7 @@ public class MontajeVehiculo : MonoBehaviour
         ApagarRadio();
         if (velocimetro != null)
             velocimetro.enabled = false;
+        CambiarPosicionAvisoVehiculo(false);
         Quaternion rotacion = Quaternion.Euler(0f, transform.eulerAngles.y, 0f);
         jugador.transform.SetPositionAndRotation(posicion, rotacion);
         cuerpoJugador.position = posicion;
@@ -492,8 +508,10 @@ public class MontajeVehiculo : MonoBehaviour
         {
             arma.gameObject.SetActive(armaActiva);
             arma.MostrarContadorBalas(true);
+            arma.MostrarTemporizadorControl(true);
         }
         gestorEnemigos?.MostrarContadorPosesion(true);
+        jugador.MostrarBarraResistencia(true);
         if (mira != null)
             mira.enabled = miraActiva;
 
@@ -501,6 +519,24 @@ public class MontajeVehiculo : MonoBehaviour
             audioPuerta.PlayOneShot(sonidoPuerta);
 
         return true;
+    }
+
+    private void CambiarPosicionAvisoVehiculo(bool conduciendo)
+    {
+        if (avisoRect == null)
+            return;
+
+        if (conduciendo)
+        {
+            avisoRect.anchorMin = avisoRect.anchorMax = new Vector2(0.5f, 0f);
+            avisoRect.anchoredPosition = new Vector2(0f, 42f);
+        }
+        else
+        {
+            avisoRect.anchorMin = avisoAnclaMinOriginal;
+            avisoRect.anchorMax = avisoAnclaMaxOriginal;
+            avisoRect.anchoredPosition = avisoPosicionOriginal;
+        }
     }
 
     bool BuscarSalida(Vector3 punto, out Vector3 posicion)

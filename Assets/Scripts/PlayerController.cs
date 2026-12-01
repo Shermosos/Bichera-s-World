@@ -343,6 +343,12 @@ public class PlayerController : MonoBehaviour
         ActualizarVisibilidadPersonaje(dentro || ZombiControlado != null);
     }
 
+    internal void MostrarBarraResistencia(bool visible)
+    {
+        if (barraResistencia != null)
+            barraResistencia.gameObject.SetActive(visible);
+    }
+
     private void ActualizarVisibilidadPersonaje(bool ocultar)
     {
         if (!ocultar)
