@@ -17983,6 +17983,16 @@ MonoBehaviour:
   gritoPeatonMujer: {fileID: 8300000, guid: 3c7b92fd61e84d9e85f56e6bf33491a2, type: 3}
   gritoPeatonHombre: {fileID: 8300000, guid: b028bf7683d146bd909bfcd35b3927fa, type: 3}
   cantidadPeatones: 100
+  zonasPeatones:
+  - {x: 0, y: 0, z: 26}
+  - {x: 55, y: 0, z: -5}
+  - {x: 55, y: 0, z: 99}
+  - {x: -55, y: 0, z: 99}
+  - {x: -315, y: 0, z: 203.5}
+  - {x: -210, y: 0, z: 203.5}
+  - {x: -105, y: 0, z: 203.5}
+  - {x: 35, y: 0, z: 203.5}
+  - {x: 125, y: 0, z: 203.5}
   rondas:
   - cantidad: 20
     centro: {x: 0, y: 0, z: 26}

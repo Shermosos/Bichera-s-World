@@ -43,7 +43,7 @@ Tienes **un disparo de posesión por ronda**. Si alcanza a un zombi, puedes cont
 
 La **zombi chica** puede buscar una pickup libre y conducirla para perseguirte. Esquiva obstáculos, calcula rutas por las calles y puede subir bordillos bajos. Si es la última enemiga de la ronda, aparece marcada en rojo en el minimapa. Tiene dos puntos de vida como el resto: los disparos la dañan y, mientras conduce, pierde vida lentamente (aproximadamente un punto cada 15 segundos). Al bajarse deja de perderla.
 
-Hay **100 peatones civiles** de diferentes aspectos, alturas y velocidades repartidos entre las distintas zonas de la ciudad. Siempre están en movimiento. Cuando aparecen los zombis, las mujeres gritan con **Screaming Girl**, los hombres con **Screaming Man**, y todos corren hacia una zona segura para continuar moviéndose dentro del refugio.
+Hay **100 peatones civiles** de diferentes aspectos, alturas y velocidades repartidos entre las distintas zonas de la ciudad. Siempre están en movimiento. Cuando aparecen los zombis, las mujeres gritan con **Screaming Girl** y los hombres con **Screaming Man**. Los civiles se reparten entre varios refugios y, si un zombi se acerca, cambian de ruta hacia otro refugio más alejado.
 
 ## Munición y cajas
 

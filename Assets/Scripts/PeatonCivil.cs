@@ -6,11 +6,15 @@ public sealed class PeatonCivil : MonoBehaviour
 {
     private static readonly List<PeatonCivil> peatones = new();
     private static readonly Dictionary<Material, Material> materialesUrp = new();
+    private static VidaZombi[] zombisConocidos = System.Array.Empty<VidaZombi>();
+    private static float siguienteActualizacionZombis;
     private static readonly int Caminar = Animator.StringToHash("Base Layer.Walking Left Turn");
     private static readonly int Correr = Animator.StringToHash("Base Layer.Fast Run");
 
     private readonly List<Vector3> camino = new();
     private readonly List<Vector3> caminoNuevo = new();
+    private readonly List<Vector3> refugios = new();
+    private readonly Collider[] amenazasCercanas = new Collider[24];
     private Animator animador;
     private AudioSource audioGrito;
     private RutaCamioneta mapa;
@@ -24,8 +28,10 @@ public sealed class PeatonCivil : MonoBehaviour
     private float siguientePaseo;
     private float siguienteIntentoRuta;
     private float comprobarProgresoDesde;
+    private float siguienteComprobacionAmenaza;
     private Vector3 posicionAnterior;
     private int puntoRuta;
+    private int refugioActual;
     private int estadoAnimacion;
     private bool iniciado;
     private bool huyendo;
@@ -40,11 +46,14 @@ public sealed class PeatonCivil : MonoBehaviour
             StopCoroutine(calculoRuta);
     }
 
-    internal static void Evacuar(Vector3 destino)
+    internal static void Evacuar(IReadOnlyList<Vector3> destinos)
     {
-        foreach (PeatonCivil peaton in peatones)
-            if (peaton != null)
-                peaton.IniciarHuida(destino);
+        if (destinos == null || destinos.Count == 0)
+            return;
+
+        for (int i = 0; i < peatones.Count; i++)
+            if (peatones[i] != null)
+                peatones[i].IniciarHuida(destinos, i % destinos.Count);
     }
 
     internal void Inicializar(RuntimeAnimatorController controlador, bool esMujer,
@@ -246,7 +255,7 @@ public sealed class PeatonCivil : MonoBehaviour
         return true;
     }
 
-    private void IniciarHuida(Vector3 destino)
+    private void IniciarHuida(IReadOnlyList<Vector3> destinos, int indiceRefugio)
     {
         if (calculoRuta != null)
         {
@@ -254,13 +263,20 @@ public sealed class PeatonCivil : MonoBehaviour
             calculoRuta = null;
         }
         huyendo = true;
-        centroRefugio = destino;
-        zonaSegura = destino;
+        refugios.Clear();
+        for (int i = 0; i < destinos.Count; i++)
+            refugios.Add(destinos[i]);
+        refugioActual = ElegirMejorRefugio(-1);
+        if (refugioActual < 0)
+            refugioActual = Mathf.Clamp(indiceRefugio, 0, refugios.Count - 1);
+        centroRefugio = refugios[refugioActual];
+        zonaSegura = centroRefugio;
         camino.Clear();
         caminoNuevo.Clear();
         puntoRuta = 0;
         siguienteIntentoRuta = 0f;
         comprobarProgresoDesde = Time.time + 3f;
+        siguienteComprobacionAmenaza = Time.time + Random.Range(0.1f, 0.7f);
         posicionAnterior = transform.position;
         CambiarAnimacion(Correr);
         if (!gritoReproducido && audioGrito != null)
@@ -272,6 +288,7 @@ public sealed class PeatonCivil : MonoBehaviour
 
     private void ActualizarHuida()
     {
+        ComprobarAmenazaCercana();
         Vector3 haciaZona = Vector3.ProjectOnPlane(zonaSegura - transform.position, Vector3.up);
         if (haciaZona.sqrMagnitude < 16f)
         {
@@ -311,7 +328,116 @@ public sealed class PeatonCivil : MonoBehaviour
             destino = camino[++puntoRuta];
 
         Vector3 direccion = Vector3.ProjectOnPlane(destino - transform.position, Vector3.up).normalized;
+        Vector3 escape = DireccionEscapeZombis(16f);
+        if (escape.sqrMagnitude > 0.01f)
+            direccion = (direccion * 0.65f + escape * 1.35f).normalized;
         Mover(EsquivarObstaculo(direccion), velocidadHuida, Correr);
+    }
+
+    private void ComprobarAmenazaCercana()
+    {
+        if (Time.time < siguienteComprobacionAmenaza || refugios.Count < 2)
+            return;
+
+        siguienteComprobacionAmenaza = Time.time + Random.Range(0.35f, 0.65f);
+        int cantidad = Physics.OverlapSphereNonAlloc(transform.position, 18f, amenazasCercanas,
+            ~0, QueryTriggerInteraction.Ignore);
+        Transform amenaza = null;
+        float menorDistancia = float.PositiveInfinity;
+        for (int i = 0; i < cantidad; i++)
+        {
+            VidaZombi vida = amenazasCercanas[i].GetComponentInParent<VidaZombi>();
+            if (vida == null)
+                continue;
+
+            float distancia = (vida.transform.position - transform.position).sqrMagnitude;
+            if (distancia >= menorDistancia)
+                continue;
+            menorDistancia = distancia;
+            amenaza = vida.transform;
+        }
+
+        if (amenaza == null)
+            return;
+
+        int mejorRefugio = ElegirMejorRefugio(refugioActual);
+
+        if (mejorRefugio != refugioActual)
+            CambiarRefugio(mejorRefugio);
+    }
+
+    private static void ActualizarZombisConocidos()
+    {
+        if (Time.time < siguienteActualizacionZombis)
+            return;
+        siguienteActualizacionZombis = Time.time + 0.25f;
+        zombisConocidos = FindObjectsByType<VidaZombi>(FindObjectsSortMode.None);
+    }
+
+    private int ElegirMejorRefugio(int actual)
+    {
+        ActualizarZombisConocidos();
+        int mejor = refugios.Count > 0 ? 0 : -1;
+        float mejorPuntuacion = float.NegativeInfinity;
+        for (int i = 0; i < refugios.Count; i++)
+        {
+            float recorrido = Vector3.ProjectOnPlane(refugios[i] - transform.position, Vector3.up).magnitude;
+            float amenazaMinima = 250f;
+            for (int z = 0; z < zombisConocidos.Length; z++)
+            {
+                if (zombisConocidos[z] == null)
+                    continue;
+                float distancia = Vector3.ProjectOnPlane(
+                    refugios[i] - zombisConocidos[z].transform.position, Vector3.up).magnitude;
+                amenazaMinima = Mathf.Min(amenazaMinima, distancia);
+            }
+
+            float puntuacion = amenazaMinima * 3.2f - recorrido * 0.75f;
+            if (i == actual)
+                puntuacion += 8f;
+            if (puntuacion > mejorPuntuacion)
+            {
+                mejorPuntuacion = puntuacion;
+                mejor = i;
+            }
+        }
+        return mejor;
+    }
+
+    private Vector3 DireccionEscapeZombis(float radio)
+    {
+        ActualizarZombisConocidos();
+        Vector3 escape = Vector3.zero;
+        for (int i = 0; i < zombisConocidos.Length; i++)
+        {
+            if (zombisConocidos[i] == null)
+                continue;
+            Vector3 alejamiento = Vector3.ProjectOnPlane(
+                transform.position - zombisConocidos[i].transform.position, Vector3.up);
+            float distancia = alejamiento.magnitude;
+            if (distancia < 0.05f || distancia >= radio)
+                continue;
+            escape += alejamiento.normalized * (1f - distancia / radio);
+        }
+        return escape.normalized;
+    }
+
+    private void CambiarRefugio(int indice)
+    {
+        if (calculoRuta != null)
+        {
+            StopCoroutine(calculoRuta);
+            calculoRuta = null;
+        }
+        refugioActual = indice;
+        centroRefugio = refugios[indice];
+        zonaSegura = centroRefugio;
+        camino.Clear();
+        caminoNuevo.Clear();
+        puntoRuta = 0;
+        siguienteIntentoRuta = 0f;
+        comprobarProgresoDesde = Time.time + 3f;
+        posicionAnterior = transform.position;
     }
 
     private void ElegirPuntoEnRefugio()
