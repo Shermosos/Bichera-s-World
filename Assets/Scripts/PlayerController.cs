@@ -15,12 +15,16 @@ public class PlayerController : MonoBehaviour
 
     private const float DuracionControlZombi = 20f;
     public Transform ZombiControlado { get; private set; }
+    public bool EsCiudadanoControlado { get; private set; }
     public int SegundosControlRestantes => Mathf.CeilToInt(tiempoControlRestante);
     private float tiempoControlRestante;
     private Animator animadorZombiControlado;
     private bool movimientoRaizZombi;
     public bool DentroVehiculo { get; private set; }
     private readonly List<SkinnedMeshRenderer> mallasOcultasDuranteControl = new();
+    private float velocidadVerticalCiudadano;
+    private Vector3 ultimaPosicionSeguraCiudadano;
+    private bool tienePosicionSeguraCiudadano;
 
     [Header("Agacharse")]
     public float alturaAgachado = 1f;
@@ -115,6 +119,8 @@ public class PlayerController : MonoBehaviour
         if (ZombiControlado != null)
         {
             MoverZombi(movimiento);
+            if (EsCiudadanoControlado)
+                ActualizarSueloCiudadano(teclado);
             movimiento = Vector3.zero;
         }
 
@@ -190,19 +196,45 @@ public class PlayerController : MonoBehaviour
 
     public void ControlarZombi(Transform zombi)
     {
+        ControlarObjetivo(zombi, false);
+    }
+
+    public void ControlarCiudadano(PeatonCivil ciudadano)
+    {
+        ControlarObjetivo(ciudadano != null ? ciudadano.transform : null, ciudadano != null);
+    }
+
+    private void ControlarObjetivo(Transform objetivo, bool esCiudadano)
+    {
+        PeatonCivil civilAnterior = ZombiControlado != null
+            ? ZombiControlado.GetComponent<PeatonCivil>() : null;
+        if (civilAnterior != null)
+            civilAnterior.EstablecerControlJugador(false);
+
         if (animadorZombiControlado != null)
             animadorZombiControlado.applyRootMotion = movimientoRaizZombi;
 
-        ZombiControlado = zombi;
-        animadorZombiControlado = zombi != null ? zombi.GetComponentInChildren<Animator>() : null;
+        ZombiControlado = objetivo;
+        EsCiudadanoControlado = objetivo != null && esCiudadano;
+        animadorZombiControlado = objetivo != null ? objetivo.GetComponentInChildren<Animator>() : null;
         if (animadorZombiControlado != null)
         {
             movimientoRaizZombi = animadorZombiControlado.applyRootMotion;
             animadorZombiControlado.applyRootMotion = false;
         }
 
-        tiempoControlRestante = zombi != null ? DuracionControlZombi : 0f;
-        ActualizarVisibilidadPersonaje(zombi != null || DentroVehiculo);
+        if (EsCiudadanoControlado)
+        {
+            objetivo.GetComponent<PeatonCivil>()?.EstablecerControlJugador(true);
+            velocidadVerticalCiudadano = 0f;
+            ultimaPosicionSeguraCiudadano = objetivo.position;
+            tienePosicionSeguraCiudadano = true;
+        }
+        else
+            tienePosicionSeguraCiudadano = false;
+
+        tiempoControlRestante = objetivo != null && !EsCiudadanoControlado ? DuracionControlZombi : 0f;
+        ActualizarVisibilidadPersonaje(objetivo != null || DentroVehiculo);
     }
 
     public void RecibirGolpeZombi()
@@ -374,6 +406,13 @@ public class PlayerController : MonoBehaviour
 
     private void ActualizarControlZombi()
     {
+        if (EsCiudadanoControlado)
+        {
+            if (ZombiControlado == null)
+                ControlarZombi(null);
+            return;
+        }
+
         if (tiempoControlRestante <= 0f)
             return;
 
@@ -384,11 +423,62 @@ public class PlayerController : MonoBehaviour
 
     private void MoverZombi(Vector3 movimiento)
     {
+        PeatonCivil ciudadano = EsCiudadanoControlado && ZombiControlado != null
+            ? ZombiControlado.GetComponent<PeatonCivil>() : null;
+        bool corriendo = Keyboard.current != null &&
+            (Keyboard.current.leftShiftKey.isPressed || Keyboard.current.rightShiftKey.isPressed);
+        bool agachado = Keyboard.current != null && Keyboard.current.leftCtrlKey.isPressed;
+        ciudadano?.ActualizarMovimientoControlado(movimiento.sqrMagnitude > 0f, corriendo, agachado);
         if (movimiento.sqrMagnitude == 0f)
             return;
 
         Vector3 direccion = ZombiControlado.TransformDirection(movimiento);
-        ZombiControlado.position += direccion * (velocidadZombiControlado * Time.deltaTime);
+        bool correrControl = EsCiudadanoControlado && corriendo;
+        float velocidadControl = EsCiudadanoControlado
+            ? (correrControl ? velocidadAcelerada : velocidad)
+            : velocidadZombiControlado;
+        ZombiControlado.position += direccion * (velocidadControl * Time.deltaTime);
+    }
+
+    private void ActualizarSueloCiudadano(Keyboard teclado)
+    {
+        if (ZombiControlado == null)
+            return;
+
+        Vector3 posicion = ZombiControlado.position;
+        bool haySuelo = Physics.Raycast(posicion + Vector3.up * 1.5f, Vector3.down,
+            out RaycastHit suelo, 4f, ~0, QueryTriggerInteraction.Ignore) && suelo.normal.y > 0.55f;
+        bool apoyado = haySuelo && Mathf.Abs(posicion.y - suelo.point.y) <= 0.22f;
+
+        if (apoyado && velocidadVerticalCiudadano <= 0f)
+        {
+            posicion.y = suelo.point.y;
+            velocidadVerticalCiudadano = 0f;
+            ultimaPosicionSeguraCiudadano = posicion;
+            tienePosicionSeguraCiudadano = true;
+        }
+
+        if (apoyado && teclado.spaceKey.wasPressedThisFrame)
+            velocidadVerticalCiudadano = 5.5f;
+
+        velocidadVerticalCiudadano += Physics.gravity.y * Time.deltaTime;
+        posicion.y += velocidadVerticalCiudadano * Time.deltaTime;
+
+        if (haySuelo && velocidadVerticalCiudadano <= 0f && posicion.y <= suelo.point.y + 0.12f)
+        {
+            posicion.y = suelo.point.y;
+            velocidadVerticalCiudadano = 0f;
+            ultimaPosicionSeguraCiudadano = posicion;
+            tienePosicionSeguraCiudadano = true;
+        }
+        else if (!haySuelo && tienePosicionSeguraCiudadano &&
+            posicion.y < ultimaPosicionSeguraCiudadano.y - 0.35f)
+        {
+            posicion = ultimaPosicionSeguraCiudadano;
+            velocidadVerticalCiudadano = 0f;
+        }
+
+        ZombiControlado.position = posicion;
     }
 
     private void ActualizarAnimacion(int estado)

@@ -102,14 +102,20 @@ public class ArmaEnergia : MonoBehaviour
     void LateUpdate()
     {
         Transform zombi = controlador != null ? controlador.ZombiControlado : null;
-        CambiarVisibilidadRifle(zombi != null);
+        bool ciudadanoControlado = controlador != null && controlador.EsCiudadanoControlado;
+        CambiarVisibilidadRifle(zombi != null && !ciudadanoControlado);
         Mouse raton = Mouse.current;
 
         int segundos = controlador != null ? controlador.SegundosControlRestantes : 0;
-        if (segundos != segundosControlMostrados)
+        if (temporizadorControl != null)
         {
             segundosControlMostrados = segundos;
-            if (temporizadorControl != null)
+            if (ciudadanoControlado)
+            {
+                temporizadorControl.enabled = true;
+                temporizadorControl.text = "Control del ciudadano: indefinido · R para salir";
+            }
+            else
             {
                 temporizadorControl.enabled = segundos > 0;
                 if (segundos > 0)
@@ -123,7 +129,7 @@ public class ArmaEnergia : MonoBehaviour
             : null;
         MostrarAvisoCaja(cajaCercana != null);
 
-        if (zombi != null)
+        if (zombi != null && !ciudadanoControlado)
         {
             if (tiempoRecargaRestante > 0f)
                 ActualizarRecarga();
@@ -257,8 +263,11 @@ public class ArmaEnergia : MonoBehaviour
             return;
 
         segundosControlMostrados = controlador != null ? controlador.SegundosControlRestantes : 0;
-        temporizadorControl.enabled = visible && segundosControlMostrados > 0;
-        if (temporizadorControl.enabled)
+        bool ciudadano = controlador != null && controlador.EsCiudadanoControlado;
+        temporizadorControl.enabled = visible && (ciudadano || segundosControlMostrados > 0);
+        if (ciudadano)
+            temporizadorControl.text = "Control del ciudadano: indefinido · R para salir";
+        else if (temporizadorControl.enabled)
             temporizadorControl.text = $"Control del zombi: {segundosControlMostrados} s";
     }
 
@@ -368,7 +377,7 @@ public class ProyectilEnergia : MonoBehaviour
             return;
 
         if (BuscarImpacto(transform.position, dir, paso + 0.1f, ignorar, zombiEmisor,
-            out RaycastHit impacto, true))
+            out RaycastHit impacto, true, rondaPosesion >= 0))
         {
             Impacto(impacto);
             return;
@@ -381,7 +390,8 @@ public class ProyectilEnergia : MonoBehaviour
     }
 
     internal static bool BuscarImpacto(Vector3 origen, Vector3 direccion, float distancia,
-        Transform jugador, Transform zombi, out RaycastHit impacto, bool incluirNeumaticos = false)
+        Transform jugador, Transform zombi, out RaycastHit impacto, bool incluirNeumaticos = false,
+        bool incluirPeatones = false)
     {
         RaycastHit[] resultados = impactos;
         int cantidad = Physics.RaycastNonAlloc(origen, direccion, resultados, distancia,
@@ -403,7 +413,8 @@ public class ProyectilEnergia : MonoBehaviour
 
             Transform objeto = candidato.collider.transform;
             if (candidato.collider.isTrigger &&
-                (!incluirNeumaticos || !CarController.EsZonaImpactoNeumatico(candidato.collider)))
+                (!incluirNeumaticos || !CarController.EsZonaImpactoNeumatico(candidato.collider)) &&
+                (!incluirPeatones || candidato.collider.GetComponentInParent<PeatonCivil>() == null))
                 continue;
             if ((jugador != null && objeto.IsChildOf(jugador)) || (zombi != null && objeto.IsChildOf(zombi)))
                 continue;
@@ -447,6 +458,13 @@ public class ProyectilEnergia : MonoBehaviour
         PlayerController jugador = ignorar != null ? ignorar.GetComponent<PlayerController>() : null;
         if (jugador == null || jugador.DentroVehiculo || jugador.ZombiControlado != null)
             return;
+
+        PeatonCivil ciudadano = golpeado.GetComponentInParent<PeatonCivil>();
+        if (ciudadano != null)
+        {
+            jugador.ControlarCiudadano(ciudadano);
+            return;
+        }
 
         foreach (GestorEnemigos gestor in jugador.GetComponents<GestorEnemigos>())
         {

@@ -373,7 +373,9 @@ public class GestorEnemigos : MonoBehaviour
         Vector3 haciaObjetivo = HaciaZonaActual();
         if (esperandoZona)
         {
-            Vector3 rumboLocal = transform.InverseTransformDirection(haciaObjetivo);
+            Transform puntoDeVistaRonda = jugador != null && jugador.ZombiControlado != null
+                ? jugador.ZombiControlado : transform;
+            Vector3 rumboLocal = puntoDeVistaRonda.InverseTransformDirection(haciaObjetivo);
             float angulo = Mathf.Atan2(rumboLocal.x, rumboLocal.z) * Mathf.Rad2Deg;
             float giro = Mathf.Abs(angulo);
             string indicacion = giro < 25f ? "Sigue recto"
@@ -406,7 +408,9 @@ public class GestorEnemigos : MonoBehaviour
 
     Vector3 HaciaZonaActual()
     {
-        Vector3 direccion = centroCirculo - transform.position;
+        Transform puntoDeVista = jugador != null && jugador.ZombiControlado != null
+            ? jugador.ZombiControlado : transform;
+        Vector3 direccion = centroCirculo - puntoDeVista.position;
         direccion.y = 0f;
         return direccion;
     }
@@ -785,6 +789,14 @@ public class GestorEnemigos : MonoBehaviour
             {
                 if (controlado != null && Mathf.Abs(posicionObjetivo.y - t.position.y) <= distanciaContacto)
                 {
+                    if (jugador.EsCiudadanoControlado)
+                    {
+                        jugador.ControlarZombi(null);
+                        PeatonCivil civil = controlado.GetComponent<PeatonCivil>();
+                        if (civil != null)
+                            Destroy(civil.gameObject);
+                        continue;
+                    }
                     Eliminar(controlado);
                     return;
                 }

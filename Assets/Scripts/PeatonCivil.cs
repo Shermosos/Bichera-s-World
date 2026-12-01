@@ -10,6 +10,7 @@ public sealed class PeatonCivil : MonoBehaviour
     private static float siguienteActualizacionZombis;
     private static readonly int Caminar = Animator.StringToHash("Base Layer.Walking Left Turn");
     private static readonly int Correr = Animator.StringToHash("Base Layer.Fast Run");
+    private static readonly int Reposo = Animator.StringToHash("Base Layer.Idle");
 
     private readonly List<Vector3> camino = new();
     private readonly List<Vector3> caminoNuevo = new();
@@ -36,6 +37,8 @@ public sealed class PeatonCivil : MonoBehaviour
     private bool iniciado;
     private bool huyendo;
     private bool gritoReproducido;
+    private bool controladoPorJugador;
+    private Vector3 escalaOriginal;
 
     private void OnEnable() => peatones.Add(this);
 
@@ -52,7 +55,7 @@ public sealed class PeatonCivil : MonoBehaviour
             return;
 
         for (int i = 0; i < peatones.Count; i++)
-            if (peatones[i] != null)
+            if (peatones[i] != null && !peatones[i].controladoPorJugador)
                 peatones[i].IniciarHuida(destinos, i % destinos.Count);
     }
 
@@ -60,6 +63,7 @@ public sealed class PeatonCivil : MonoBehaviour
         AudioClip gritoMujer, AudioClip gritoHombre)
     {
         transform.localScale *= Random.Range(0.94f, 1.08f);
+        escalaOriginal = transform.localScale;
         velocidadCaminar = Random.Range(1.25f, 1.8f);
         velocidadHuida = Random.Range(7.2f, 9.2f);
         Color variacionRopa = Color.HSVToRGB(Random.value, Random.Range(0.25f, 0.7f),
@@ -205,7 +209,7 @@ public sealed class PeatonCivil : MonoBehaviour
 
     private void Update()
     {
-        if (!iniciado)
+        if (!iniciado || controladoPorJugador)
             return;
 
         if (huyendo)
@@ -220,6 +224,41 @@ public sealed class PeatonCivil : MonoBehaviour
         Vector3 direccion = Vector3.ProjectOnPlane(destinoPaseo - transform.position, Vector3.up).normalized;
         direccion = EsquivarObstaculo(direccion);
         Mover(direccion, velocidadCaminar, Caminar);
+    }
+
+    internal void EstablecerControlJugador(bool controlado)
+    {
+        controladoPorJugador = controlado;
+        if (calculoRuta != null)
+        {
+            StopCoroutine(calculoRuta);
+            calculoRuta = null;
+        }
+        camino.Clear();
+        caminoNuevo.Clear();
+        if (!controlado)
+        {
+            transform.localScale = escalaOriginal;
+            siguientePaseo = Time.time;
+            CambiarAnimacion(Caminar);
+        }
+    }
+
+    internal void ActualizarMovimientoControlado(bool moviendose, bool corriendo, bool agachado)
+    {
+        if (!controladoPorJugador || animador == null)
+            return;
+
+        animador.speed = 1f;
+        animador.applyRootMotion = false;
+        animador.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+        transform.localScale = escalaOriginal * (agachado ? 0.65f : 1f);
+        int estado = moviendose ? corriendo ? Correr : Caminar : Reposo;
+        if (estadoAnimacion != estado)
+        {
+            animador.CrossFadeInFixedTime(estado, 0.08f, 0);
+            estadoAnimacion = estado;
+        }
     }
 
     private void ElegirDestinoPaseo()
