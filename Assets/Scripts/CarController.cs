@@ -29,7 +29,7 @@ public class CarController : MonoBehaviour
     public float maxSteerAngle = 30f;
     [SerializeField, Min(1f)] private float velocidadMaxima = 18f;
     [SerializeField] private bool ajustarAlSueloAlIniciar;
-    [SerializeField, Min(0f)] private float alturaBordillo = 0.28f;
+    [SerializeField, Min(0f)] private float alturaBordillo = 0.45f;
 
     [Header("Audio")]
     [SerializeField] private AudioClip sonidoMotor;
@@ -318,7 +318,7 @@ public class CarController : MonoBehaviour
         {
             float libre = DistanciaLibreIA(frente, giro, 1f, anticipacion, velocidad, out Vector3 avance);
             float progreso = Vector3.Dot(avance.normalized, direccionObjetivo);
-            float puntuacion = libre / anticipacion * 10f + progreso * 4f - Mathf.Abs(giro - steering) * 0.65f;
+            float puntuacion = libre / anticipacion * 16f + progreso * 4f - Mathf.Abs(giro - steering) * 0.65f;
             if (puntuacion <= mejorPuntuacion)
                 continue;
 
@@ -343,16 +343,24 @@ public class CarController : MonoBehaviour
 
         float intensidadGiro = Mathf.Max(Mathf.Abs(mejorGiro), Mathf.InverseLerp(18f, 85f, Mathf.Abs(angulo)));
         float limiteGiro = Mathf.Lerp(12f, 5f, intensidadGiro);
-        float distanciaBordillo = Mathf.Clamp(1.7f + Mathf.Max(velocidad, 0f) * 0.3f, 1.7f, 5f);
+        float distanciaBordillo = Mathf.Clamp(2.2f + Mathf.Max(velocidad, 0f) * 0.35f, 2.2f, 6f);
         Vector3 direccionBordillo = Quaternion.AngleAxis(mejorGiro * 15f, Vector3.up) * frente;
-        if (DetectarBordillo(frontLeft, direccionBordillo, distanciaBordillo) > 0f ||
-            DetectarBordillo(frontRight, direccionBordillo, distanciaBordillo) > 0f)
+        bool bordilloDelante = DetectarBordillo(frontLeft, direccionBordillo, distanciaBordillo) > 0f ||
+            DetectarBordillo(frontRight, direccionBordillo, distanciaBordillo) > 0f;
+        if (bordilloDelante)
             reducirPorBordilloHasta = Time.time + 0.75f;
 
         if (Time.time < reducirPorBordilloHasta)
             limiteGiro = Mathf.Min(limiteGiro, 3.8f);
 
         AplicarVelocidadIA(Mathf.Min(limiteGiro, VelocidadSeguraIA(mejorEspacio, velocidad)), velocidad, mejorGiro);
+        // El sensor de obstáculos frena ante una pared vertical. Si es un bordillo
+        // transitable, mantener tracción para que la ayuda física pueda levantar el eje.
+        if (bordilloDelante && velocidad < 6f)
+        {
+            handbrake = false;
+            acceleration = Mathf.Max(acceleration, 0.45f);
+        }
     }
 
     private static float VelocidadSeguraIA(float distancia, float velocidad)
@@ -428,7 +436,9 @@ public class CarController : MonoBehaviour
                 objeto.IsChildOf(objetivoIA.transform) || hit.normal.y > 0.65f)
                 continue;
 
-            libre = Mathf.Min(libre, hit.distance);
+            // Empieza a rodear zombis con margen, antes de que la carrocería llegue a tocarlos.
+            float margenZombi = hit.collider.GetComponentInParent<VidaZombi>() != null ? 0.9f : 0f;
+            libre = Mathf.Min(libre, Mathf.Max(0f, hit.distance - margenZombi));
         }
         return libre;
     }
@@ -502,11 +512,11 @@ public class CarController : MonoBehaviour
         avanceAntesDelContacto = velocidadLongitudinal;
         ComprobarParachoques();
         bool subiendoBordillo = !frenando && Mathf.Abs(acceleration) > 0.1f &&
-            Mathf.Abs(velocidadLongitudinal) < 9f && AyudarASubirBordillo(velocidadLongitudinal);
+            AyudarASubirBordillo(velocidadLongitudinal);
 
         bool limitaMotor = Mathf.Abs(velocidadLongitudinal) >= velocidadMaxima &&
             velocidadLongitudinal * acceleration > 0f;
-        float traccion = subiendoBordillo && objetivoIA != null ? 1.3f : 1f;
+        float traccion = subiendoBordillo ? 1.5f : 1f;
         float parMotor = frenando || limitaMotor ? 0f : acceleration * motorForce * traccion;
         rearLeft.motorTorque = parMotor;
         rearRight.motorTorque = parMotor;
@@ -541,25 +551,22 @@ public class CarController : MonoBehaviour
 
         Vector3 direccion = Vector3.ProjectOnPlane(transform.forward, Vector3.up).normalized;
         direccion *= Mathf.Sign(acceleration);
-        float alcance = 0.58f + Mathf.Abs(velocidad) * Time.fixedDeltaTime;
+        float alcance = 0.85f + Mathf.Abs(velocidad) * 0.1f;
         float altura = 0f;
         Vector3 apoyo = Vector3.zero;
         int ruedas = 0;
 
         float alcanceDelantero = alcance;
         float alcanceTrasero = alcance;
-        if (objetivoIA != null)
-        {
-            // Si el parachoques sobresale de las ruedas, la ayuda debe empezar antes del contacto.
-            float mitadLargo = chasis.size.z * 0.5f * Mathf.Abs(transform.lossyScale.z);
-            Vector3 extremo = transform.TransformPoint(chasis.center) + direccion * mitadLargo;
-            WheelCollider ruedaGuia = acceleration > 0f ? frontLeft : rearLeft;
-            float sobresale = Mathf.Max(0f, Vector3.Dot(extremo - ruedaGuia.transform.position, direccion));
-            if (acceleration > 0f)
-                alcanceDelantero += sobresale;
-            else
-                alcanceTrasero += sobresale;
-        }
+        // Detecta antes del contacto del parachoques, tanto para el jugador como para la IA.
+        float mitadLargo = chasis.size.z * 0.5f * Mathf.Abs(transform.lossyScale.z);
+        Vector3 extremo = transform.TransformPoint(chasis.center) + direccion * mitadLargo;
+        WheelCollider ruedaGuia = acceleration > 0f ? frontLeft : rearLeft;
+        float sobresale = Mathf.Max(0f, Vector3.Dot(extremo - ruedaGuia.transform.position, direccion));
+        if (acceleration > 0f)
+            alcanceDelantero += sobresale;
+        else
+            alcanceTrasero += sobresale;
 
         ComprobarBordillo(frontLeft, direccion, alcanceDelantero, ref altura, ref apoyo, ref ruedas);
         ComprobarBordillo(frontRight, direccion, alcanceDelantero, ref altura, ref apoyo, ref ruedas);
@@ -589,23 +596,40 @@ public class CarController : MonoBehaviour
 
     private float DetectarBordillo(WheelCollider rueda, Vector3 direccion, float alcance)
     {
-        if (alturaBordillo <= 0f || !rueda.GetGroundHit(out WheelHit suelo) || suelo.normal.y < 0.75f)
+        if (alturaBordillo <= 0f)
             return 0f;
 
-        Vector3 origen = suelo.point + Vector3.up * 0.055f;
+        // Usa el contacto real de la rueda cuando existe. Si la rueda queda colgando
+        // contra el bordillo, busca el suelo justo detrás para conservar la referencia.
+        Vector3 puntoSuelo;
+        if (rueda.GetGroundHit(out WheelHit contacto) && contacto.normal.y >= 0.75f)
+        {
+            puntoSuelo = contacto.point;
+        }
+        else
+        {
+            Vector3 sondaSuelo = rueda.transform.position - direccion * 0.3f + Vector3.up * 0.5f;
+            if (!ProyectilEnergia.BuscarImpacto(sondaSuelo, Vector3.down, rueda.radius + 1f,
+                transform, conductoraIA, out RaycastHit suelo) || suelo.normal.y < 0.75f)
+                return 0f;
+            puntoSuelo = suelo.point;
+        }
+
+        Vector3 origen = puntoSuelo + Vector3.up * 0.055f;
         if (!ProyectilEnergia.BuscarImpacto(origen, direccion, alcance, transform, conductoraIA, out RaycastHit frente) ||
-            Mathf.Abs(frente.normal.y) > 0.6f || frente.collider.attachedRigidbody != null ||
+            Mathf.Abs(frente.normal.y) > 0.6f ||
+            (frente.collider.attachedRigidbody != null && !frente.collider.attachedRigidbody.isKinematic) ||
             frente.collider.GetComponentInParent<VidaZombi>() != null ||
             frente.collider.GetComponentInParent<AlarmaVehiculo>() != null)
             return 0f;
 
         Vector3 encima = frente.point + direccion * 0.14f;
-        encima.y = suelo.point.y + alturaBordillo + 0.05f;
+        encima.y = puntoSuelo.y + alturaBordillo + 0.05f;
         if (!ProyectilEnergia.BuscarImpacto(encima, Vector3.down, alturaBordillo, transform, conductoraIA, out RaycastHit cima) ||
             cima.collider != frente.collider || cima.normal.y < 0.8f)
             return 0f;
 
-        float desnivel = cima.point.y - suelo.point.y;
+        float desnivel = cima.point.y - puntoSuelo.y;
         return desnivel >= 0.06f && desnivel <= alturaBordillo ? desnivel : 0f;
     }
 
