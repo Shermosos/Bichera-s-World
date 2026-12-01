@@ -33,6 +33,7 @@ public class CarController : MonoBehaviour
 
     [Header("Audio")]
     [SerializeField] private AudioClip sonidoMotor;
+    [SerializeField] private AudioClip sonidoPinchazo;
 
     [Header("Center Of Mass")]
     public Transform centerOfMass;
@@ -68,6 +69,8 @@ public class CarController : MonoBehaviour
     private float consultarRutaDesde;
     private float comprobarProgresoDesde;
     private Vector3 ultimaPosicionIA;
+    private float ultimaDistanciaObjetivoIA;
+    private bool forzarReplanIA;
     private Vector3 destinoPlanificadoIA;
     private Vector3 ultimaPosicionObjetivoIA;
     private Vector3 velocidadObjetivoIA;
@@ -186,7 +189,7 @@ public class CarController : MonoBehaviour
     internal static bool EsZonaImpactoNeumatico(Collider collider) =>
         collider != null && zonasImpactoNeumaticos.Contains(collider);
 
-    internal bool DispararNeumatico(Collider collider)
+    internal bool DispararNeumatico(Collider collider, Vector3 puntoImpacto)
     {
         for (int i = 0; i < zonasNeumatico.Length; i++)
         {
@@ -198,6 +201,8 @@ public class CarController : MonoBehaviour
             ruedas[i].enabled = false;
             if (modelosRueda[i] != null)
                 modelosRueda[i].gameObject.SetActive(false);
+            if (sonidoPinchazo != null)
+                AudioSource.PlayClipAtPoint(sonidoPinchazo, puntoImpacto, 1f);
             return true;
         }
 
@@ -236,7 +241,10 @@ public class CarController : MonoBehaviour
         ultimaPosicionIA = transform.position;
         comprobarProgresoDesde = Time.time + 2.5f;
         ultimaPosicionObjetivoIA = objetivo.transform.position;
+        ultimaDistanciaObjetivoIA = Vector3.ProjectOnPlane(
+            objetivo.transform.position - transform.position, Vector3.up).magnitude;
         ultimaMuestraObjetivoIA = Time.time;
+        forzarReplanIA = true;
     }
 
     private void LimpiarRutaIA()
@@ -249,6 +257,7 @@ public class CarController : MonoBehaviour
         puntoRutaIA = 0;
         consultarRutaDesde = 0f;
         recordarBloqueoHasta = 0f;
+        forzarReplanIA = false;
         velocidadObjetivoIA = Vector3.zero;
     }
 
@@ -271,15 +280,20 @@ public class CarController : MonoBehaviour
             velocidadObjetivoIA * Mathf.Clamp((distancia - 6f) / 22f, 0f, 1.3f), 14f);
         if (Time.time >= comprobarProgresoDesde)
         {
-            bool atascada = distancia > 8f &&
-                Vector3.ProjectOnPlane(transform.position - ultimaPosicionIA, Vector3.up).sqrMagnitude < 4f;
+            float avanceFisico = Vector3.ProjectOnPlane(
+                transform.position - ultimaPosicionIA, Vector3.up).magnitude;
+            bool sinAcercamiento = distancia > 8f && distancia >= ultimaDistanciaObjetivoIA - 1f;
+            bool atascada = distancia > 8f && (avanceFisico < 2f || sinAcercamiento);
             if (atascada)
             {
-                bloqueoIA = transform.position + frente * 5f;
+                Vector3 haciaObjetivo = Vector3.ProjectOnPlane(objetivo - transform.position, Vector3.up).normalized;
+                bloqueoIA = transform.position + (haciaObjetivo.sqrMagnitude > 0.01f ? haciaObjetivo : frente) * 5f;
                 recordarBloqueoHasta = Time.time + 7f;
                 consultarRutaDesde = 0f;
+                forzarReplanIA = true;
             }
             ultimaPosicionIA = transform.position;
+            ultimaDistanciaObjetivoIA = distancia;
             comprobarProgresoDesde = Time.time + 2.5f;
         }
 
@@ -287,19 +301,32 @@ public class CarController : MonoBehaviour
         if (Time.time >= consultarRutaDesde && calculoRutaIA == null)
         {
             bool recuerdaBloqueo = Time.time < recordarBloqueoHasta;
-            bool viaDirecta = distancia <= 34f && !recuerdaBloqueo && mapa.TramoLibre(transform.position, objetivo);
+            Vector3 haciaObjetivoDirecto = Vector3.ProjectOnPlane(objetivo - transform.position, Vector3.up).normalized;
+            float alcanceDirecto = Mathf.Min(distancia, 16f);
+            bool viaDirecta = distancia <= 34f && !recuerdaBloqueo &&
+                Vector3.Angle(frente, haciaObjetivoDirecto) <= 38f &&
+                mapa.TramoLibre(transform.position, objetivo) &&
+                DistanciaLibreIA(frente, 0f, 1f, alcanceDirecto, velocidad, out _) >= alcanceDirecto - 1f;
             if (viaDirecta)
             {
+                if (calculoRutaIA != null)
+                {
+                    StopCoroutine(calculoRutaIA);
+                    calculoRutaIA = null;
+                }
                 caminoIA.Clear();
+                caminoNuevoIA.Clear();
                 puntoRutaIA = 0;
+                forzarReplanIA = false;
                 consultarRutaDesde = Time.time + 0.7f;
             }
-            else if (puntoRutaIA >= caminoIA.Count || recuerdaBloqueo ||
+            else if (puntoRutaIA >= caminoIA.Count || forzarReplanIA ||
                 (previsto - destinoPlanificadoIA).sqrMagnitude >= 100f)
             {
                 destinoPlanificadoIA = previsto;
                 calculoRutaIA = StartCoroutine(CalcularRutaIA(mapa, previsto, recuerdaBloqueo ? bloqueoIA : null));
                 consultarRutaDesde = Time.time + 1.4f;
+                forzarReplanIA = false;
             }
             else
                 consultarRutaDesde = Time.time + 0.7f;
@@ -370,7 +397,7 @@ public class CarController : MonoBehaviour
         {
             float libre = DistanciaLibreIA(frente, giro, 1f, anticipacion, velocidad, out Vector3 avance);
             float progreso = Vector3.Dot(avance.normalized, direccionObjetivo);
-            float puntuacion = libre / anticipacion * 16f + progreso * 4f - Mathf.Abs(giro - steering) * 0.65f;
+            float puntuacion = libre / anticipacion * 10f + progreso * 8f - Mathf.Abs(giro - steering) * 0.65f;
             if (puntuacion <= mejorPuntuacion)
                 continue;
 
@@ -680,8 +707,9 @@ public class CarController : MonoBehaviour
 
         Vector3 encima = frente.point + direccion * 0.14f;
         encima.y = puntoSuelo.y + alturaBordillo + 0.05f;
-        if (!ProyectilEnergia.BuscarImpacto(encima, Vector3.down, alturaBordillo, transform, conductoraIA, out RaycastHit cima) ||
-            cima.collider != frente.collider || cima.normal.y < 0.8f)
+        if (!ProyectilEnergia.BuscarImpacto(encima, Vector3.down, alturaBordillo + 0.1f,
+            transform, conductoraIA, out RaycastHit cima) || cima.normal.y < 0.8f ||
+            (cima.collider.attachedRigidbody != null && !cima.collider.attachedRigidbody.isKinematic))
             return 0f;
 
         float desnivel = cima.point.y - puntoSuelo.y;

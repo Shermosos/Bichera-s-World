@@ -95,8 +95,13 @@ internal sealed class RutaCamioneta
 
                 float paso = desplazamiento.x != 0 && desplazamiento.y != 0 ? 1.414f : 1f;
                 float coste = costes[actual] + paso * (hasta.carretera ? 1f : 1.7f);
-                if (bloqueo.HasValue && (hasta.centro - bloqueo.Value).sqrMagnitude < 49f)
-                    coste += 6f;
+                if (bloqueo.HasValue)
+                {
+                    float distanciaBloqueo = Vector3.ProjectOnPlane(
+                        hasta.centro - bloqueo.Value, Vector3.up).sqrMagnitude;
+                    if (distanciaBloqueo < 100f)
+                        coste += 18f * (1f - distanciaBloqueo / 100f);
+                }
                 if (costes.TryGetValue(siguiente, out float anteriorCoste) && coste >= anteriorCoste)
                     continue;
 

@@ -417,7 +417,7 @@ public class ProyectilEnergia : MonoBehaviour
     void Impacto(RaycastHit hit)
     {
         CarController camioneta = hit.collider.GetComponentInParent<CarController>();
-        if (camioneta != null && camioneta.DispararNeumatico(hit.collider))
+        if (camioneta != null && camioneta.DispararNeumatico(hit.collider, hit.point))
         {
             CrearChispas(hit.point);
             Finalizar();

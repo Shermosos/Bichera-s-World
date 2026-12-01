@@ -7274,6 +7274,7 @@ MonoBehaviour:
   velocidadMaxima: 30.555556
   ajustarAlSueloAlIniciar: 1
   sonidoMotor: {fileID: 8300000, guid: 4c61cb54fed84346ba4264e5901dd321, type: 3}
+  sonidoPinchazo: {fileID: 8300000, guid: a3c6d819f2b74e6c8a05d3147a2ef901, type: 3}
   centerOfMass: {fileID: 0}
 --- !u!114 &8991000000000000004
 MonoBehaviour:
