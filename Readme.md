@@ -41,6 +41,8 @@ Los zombis aparecen con una **barra de vida sobre la cabeza**. El primer disparo
 
 Tienes **un disparo de posesión por ronda**. Si alcanza a un zombi, puedes controlarlo durante **20 segundos**. Muévelo con **W A S D**, mira con el ratón y ataca con **clic izquierdo**. Pulsa **R** para salir del control antes de que termine el tiempo.
 
+La **zombi chica** puede buscar una pickup libre y conducirla para perseguirte. Esquiva obstáculos, calcula rutas por las calles y puede subir bordillos bajos. Si es la última enemiga de la ronda, aparece marcada en rojo en el minimapa. Tiene dos puntos de vida como el resto: los disparos la dañan y, mientras conduce, pierde vida lentamente (aproximadamente un punto cada 15 segundos). Al bajarse deja de perderla.
+
 ## Munición y cajas
 
 Empiezas con **30 balas en el cargador y 20 en reserva**. Al recargar con **U**, se transfieren las balas disponibles de la reserva hasta llenar el cargador o agotarla. El HUD muestra ambas cantidades.
@@ -61,8 +63,12 @@ Hay **seis pickups que puedes conducir**, con cinco acabados del paquete Pickup.
 
 El HUD muestra el velocímetro mientras conduces. Los vehículos oxidados aparcados tienen alarmas que atraen zombis cercanos si les disparas o los golpeas con la pickup.
 
+Las pickups conducibles usan físicas y pueden subir bordillos bajos. La zombi chica también usa estas camionetas para perseguirte; si te atropella, la partida se reinicia. Los vehículos oxidados son decorativos y no se conducen.
+
 ## Mapa e interfaz
 
 El oeste de la ciudad tiene casas adosadas de **UK Terraced Houses FREE** y el este tiene casas independientes de **Houses Pack**. Las calles conectan ambas zonas y permiten recorrer el mapa a pie o en vehículo.
 
 El **minimapa** está arriba a la derecha, debajo del temporizador de posesión. El norte queda arriba, la **flecha verde** indica tu posición y rumbo, y los **puntos amarillos** señalan las cajas de munición. El resto del HUD muestra la resistencia, la munición, la ronda y los avisos de interacción.
+
+El minimapa muestra la posición sobre el plano de calles. Cuando solo queda la zombi chica de la ronda, también enseña su marcador rojo, incluso si va conduciendo.
