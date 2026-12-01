@@ -34,6 +34,13 @@ public class CarController : MonoBehaviour
     [Header("Audio")]
     [SerializeField] private AudioClip sonidoMotor;
     [SerializeField] private AudioClip sonidoPinchazo;
+    [SerializeField] private AudioClip sonidoGolpeFuerte;
+
+    [Header("Daños visuales")]
+    [SerializeField, Min(0.5f)] private float velocidadMinimaAbolladura = 3.5f;
+    [SerializeField, Range(0.2f, 1.5f)] private float radioAbolladura = 0.72f;
+    [SerializeField, Range(0.02f, 0.35f)] private float fuerzaAbolladura = 0.16f;
+    [SerializeField, Range(0.05f, 0.7f)] private float deformacionMaxima = 0.42f;
 
     [Header("Center Of Mass")]
     public Transform centerOfMass;
@@ -42,6 +49,7 @@ public class CarController : MonoBehaviour
     public float VelocidadKmh => Vector3.ProjectOnPlane(rb.linearVelocity, Vector3.up).magnitude * 3.6f;
     private BoxCollider chasis;
     private AudioSource audioMotor;
+    private AudioSource audioGolpe;
     private GestorEnemigos gestorEnemigos;
 
     private float acceleration;
@@ -79,11 +87,23 @@ public class CarController : MonoBehaviour
     private float recordarBloqueoHasta;
     private readonly RaycastHit[] obstaculosIA = new RaycastHit[24];
     private readonly Collider[] contactosFrontales = new Collider[24];
+    private readonly List<MallaDeformable> carroceriaDeformable = new();
+    private float siguienteAbolladura;
+    private float siguienteSonidoGolpe;
+
+    private sealed class MallaDeformable
+    {
+        public Mesh malla;
+        public Transform transformacion;
+        public Vector3[] originales;
+        public Vector3[] vertices;
+    }
 
     private void Awake()
     {
         rb = GetComponent<Rigidbody>();
         chasis = GetComponent<BoxCollider>();
+        PrepararCarroceriaDeformable();
         if (ajustarAlSueloAlIniciar)
             AjustarAlSuelo();
 
@@ -140,6 +160,19 @@ public class CarController : MonoBehaviour
             audioMotor.minDistance = 9f;
             audioMotor.maxDistance = 30f;
             audioMotor.dopplerLevel = 0f;
+        }
+
+        if (sonidoGolpeFuerte != null)
+        {
+            audioGolpe = gameObject.AddComponent<AudioSource>();
+            audioGolpe.playOnAwake = false;
+            audioGolpe.spatialBlend = 0.35f;
+            audioGolpe.rolloffMode = AudioRolloffMode.Linear;
+            audioGolpe.minDistance = 12f;
+            audioGolpe.maxDistance = 70f;
+            audioGolpe.dopplerLevel = 0f;
+            audioGolpe.priority = 32;
+            audioGolpe.volume = 1f;
         }
     }
 
@@ -723,12 +756,126 @@ public class CarController : MonoBehaviour
 
         ComprobarAtropelloJugador(collision.collider);
         ComprobarAtropello(collision);
+        ReproducirGolpeFuerte(collision);
+        AbollarPorChoque(collision);
+    }
+
+    private void ReproducirGolpeFuerte(Collision collision)
+    {
+        if (sonidoGolpeFuerte == null || audioGolpe == null || Time.time < siguienteSonidoGolpe ||
+            collision.contactCount == 0 || collision.relativeVelocity.magnitude < 2.5f ||
+            collision.collider is TerrainCollider ||
+            collision.collider.GetComponentInParent<VidaZombi>() != null ||
+            collision.collider.GetComponentInParent<PlayerController>() != null)
+            return;
+
+        ContactPoint contacto = collision.GetContact(0);
+        if (Mathf.Abs(contacto.normal.y) > 0.75f)
+            return;
+
+        siguienteSonidoGolpe = Time.time + 0.45f;
+        float fuerzaImpacto = Mathf.InverseLerp(2.5f, 14f, collision.relativeVelocity.magnitude);
+        audioGolpe.pitch = Random.Range(0.96f, 1.04f);
+        audioGolpe.PlayOneShot(sonidoGolpeFuerte, Mathf.Lerp(0.85f, 1f, fuerzaImpacto));
+    }
+
+    private void PrepararCarroceriaDeformable()
+    {
+        foreach (MeshFilter filtro in GetComponentsInChildren<MeshFilter>(true))
+        {
+            if (filtro.sharedMesh == null || !filtro.sharedMesh.isReadable ||
+                EsPiezaNoDeformable(filtro.transform))
+                continue;
+
+            Mesh copia = Instantiate(filtro.sharedMesh);
+            copia.name = filtro.sharedMesh.name + " (abollable)";
+            filtro.sharedMesh = copia;
+            Vector3[] vertices = copia.vertices;
+            carroceriaDeformable.Add(new MallaDeformable
+            {
+                malla = copia,
+                transformacion = filtro.transform,
+                originales = (Vector3[])vertices.Clone(),
+                vertices = vertices
+            });
+        }
+    }
+
+    private static bool EsPiezaNoDeformable(Transform pieza)
+    {
+        string nombre = pieza.name.ToLowerInvariant();
+        return nombre.Contains("wheel") || nombre.Contains("rueda") || nombre.Contains("window") ||
+            nombre.Contains("light") || nombre.Contains("mirror") || nombre.Contains("seat") ||
+            nombre.Contains("steering") || nombre.Contains("dashboard") || nombre.Contains("engine") ||
+            nombre.Contains("spring") || nombre.Contains("shock") || nombre.Contains("axle") ||
+            nombre.Contains("brake") || nombre.Contains("hub") || nombre.Contains("cardan");
+    }
+
+    private void AbollarPorChoque(Collision collision)
+    {
+        float velocidadUmbral = velocidadMinimaAbolladura > 0f ? velocidadMinimaAbolladura : 0.8f;
+        float radio = radioAbolladura > 0.05f ? radioAbolladura : 1.05f;
+        float fuerza = fuerzaAbolladura > 0.01f ? fuerzaAbolladura : 0.28f;
+        float limite = deformacionMaxima > 0.02f ? deformacionMaxima : 0.5f;
+        if (Time.time < siguienteAbolladura || collision.contactCount == 0 ||
+            collision.relativeVelocity.magnitude < velocidadUmbral ||
+            collision.collider.GetComponentInParent<VidaZombi>() != null ||
+            collision.collider.GetComponentInParent<PlayerController>() != null)
+            return;
+
+        ContactPoint mejorContacto = collision.GetContact(0);
+        float mejorLateralidad = 1f - Mathf.Abs(mejorContacto.normal.y);
+        for (int i = 1; i < collision.contactCount; i++)
+        {
+            ContactPoint candidato = collision.GetContact(i);
+            float lateralidad = 1f - Mathf.Abs(candidato.normal.y);
+            if (lateralidad > mejorLateralidad)
+            {
+                mejorContacto = candidato;
+                mejorLateralidad = lateralidad;
+            }
+        }
+        if (mejorLateralidad < 0.3f)
+            return;
+
+        siguienteAbolladura = Time.time + 0.12f;
+        float intensidad = Mathf.Clamp01((collision.relativeVelocity.magnitude - velocidadUmbral) / 10f);
+        float hundimiento = fuerza * Mathf.Lerp(0.55f, 1f, intensidad);
+        Vector3 direccionMundo = (transform.TransformPoint(chasis.center) - mejorContacto.point).normalized;
+
+        foreach (MallaDeformable datos in carroceriaDeformable)
+        {
+            bool modificada = false;
+            Vector3 direccionLocal = datos.transformacion.InverseTransformDirection(direccionMundo).normalized;
+            for (int i = 0; i < datos.vertices.Length; i++)
+            {
+                Vector3 verticeMundo = datos.transformacion.TransformPoint(datos.vertices[i]);
+                float distancia = Vector3.Distance(verticeMundo, mejorContacto.point);
+                if (distancia >= radio)
+                    continue;
+
+                float caida = 1f - distancia / radio;
+                Vector3 nuevo = datos.vertices[i] + direccionLocal * (hundimiento * caida * caida);
+                Vector3 deformacion = nuevo - datos.originales[i];
+                if (deformacion.magnitude > limite)
+                    nuevo = datos.originales[i] + deformacion.normalized * limite;
+                datos.vertices[i] = nuevo;
+                modificada = true;
+            }
+
+            if (!modificada)
+                continue;
+            datos.malla.vertices = datos.vertices;
+            datos.malla.RecalculateNormals();
+            datos.malla.RecalculateBounds();
+        }
     }
 
     private void OnCollisionStay(Collision collision)
     {
         ComprobarAtropelloJugador(collision.collider);
         ComprobarAtropello(collision);
+        AbollarPorChoque(collision);
     }
 
     private void ComprobarAtropelloJugador(Collider contacto)
