@@ -5,7 +5,9 @@ public sealed class VidaZombi : MonoBehaviour
 {
     private const int VidaMaxima = 2;
 
-    private int vida = VidaMaxima;
+    private const float PerdidaVidaConduciendoPorSegundo = 1f / 15f;
+    private float vida = VidaMaxima;
+    private bool perderVidaConduciendo;
     private GestorEnemigos gestor;
     private Camera camara;
     private RectTransform barra;
@@ -39,12 +41,35 @@ public sealed class VidaZombi : MonoBehaviour
         if (vida == 0)
             return;
 
-        vida--;
-        relleno.rectTransform.anchorMax = new Vector2((float)vida / VidaMaxima, 1f);
-        relleno.color = new Color32(255, 176, 55, 255);
-        if (vida > 0)
-            return;
+        vida = Mathf.Max(0f, vida - 1f);
+        ActualizarBarra();
+        if (vida <= 0f)
+            Eliminar();
+    }
 
+    internal void CambiarPerdidaVidaConduciendo(bool activa)
+    {
+        perderVidaConduciendo = activa;
+    }
+
+    private void LateUpdate()
+    {
+        if (perderVidaConduciendo && vida > 0f)
+        {
+            vida = Mathf.Max(0f, vida - PerdidaVidaConduciendoPorSegundo * Time.deltaTime);
+            ActualizarBarra();
+            if (vida <= 0f)
+            {
+                Eliminar();
+                return;
+            }
+        }
+        ActualizarOrientacion();
+    }
+
+    private void Eliminar()
+    {
+        perderVidaConduciendo = false;
         if (gestor != null && gestor.Eliminar(transform))
             return;
 
@@ -52,9 +77,12 @@ public sealed class VidaZombi : MonoBehaviour
         Destroy(gameObject);
     }
 
-    private void LateUpdate()
+    private void ActualizarBarra()
     {
-        ActualizarOrientacion();
+        float porcentaje = vida / VidaMaxima;
+        relleno.rectTransform.anchorMax = new Vector2(porcentaje, 1f);
+        relleno.color = Color.Lerp(new Color32(255, 176, 55, 255), new Color32(113, 227, 120, 255),
+            Mathf.InverseLerp(0.5f, 1f, porcentaje));
     }
 
     private void ActualizarOrientacion()

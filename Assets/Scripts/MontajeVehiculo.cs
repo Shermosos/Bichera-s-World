@@ -84,6 +84,7 @@ public class MontajeVehiculo : MonoBehaviour
         }
         PosicionarConductoraZombi();
         camioneta.ConducirContra(zombi, objetivo);
+        zombi.GetComponent<VidaZombi>()?.CambiarPerdidaVidaConduciendo(true);
         return true;
     }
 
@@ -92,8 +93,12 @@ public class MontajeVehiculo : MonoBehaviour
         if (!ReferenceEquals(conductoraZombi, zombi) || collidersConductora == null)
             return;
 
-        if (zombi != null && salida != null)
-            zombi.SetPositionAndRotation(salida.position, Quaternion.Euler(0f, transform.eulerAngles.y, 0f));
+        if (zombi != null)
+        {
+            zombi.GetComponent<VidaZombi>()?.CambiarPerdidaVidaConduciendo(false);
+            if (salida != null)
+                zombi.SetPositionAndRotation(salida.position, Quaternion.Euler(0f, transform.eulerAngles.y, 0f));
+        }
         var chasis = GetComponent<BoxCollider>();
         for (int i = 0; i < collidersConductora.Length; i++)
             if (collidersConductora[i] != null)
