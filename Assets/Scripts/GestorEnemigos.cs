@@ -11,6 +11,11 @@ public class GestorEnemigos : MonoBehaviour
     [Header("Referencias")]
     public GameObject enemigoPrefab;
     [SerializeField] private GameObject enemigoAlternativo;
+    [SerializeField] private GameObject[] prefabsPeatones = System.Array.Empty<GameObject>();
+    [SerializeField] private RuntimeAnimatorController controladorPeaton;
+    [SerializeField] private AudioClip gritoPeatonMujer;
+    [SerializeField] private AudioClip gritoPeatonHombre;
+    [SerializeField, Min(0)] private int cantidadPeatones = 100;
 
     [System.Serializable]
     private struct Ronda
@@ -87,6 +92,7 @@ public class GestorEnemigos : MonoBehaviour
     private bool iniciado;
     private bool esperandoZona;
     private bool creditosPendientes;
+    private bool peatonesAvisadosEnRonda;
     private Vector3 centroCirculo;
     private LineRenderer circuloZona;
     private Material materialCirculo;
@@ -137,6 +143,7 @@ public class GestorEnemigos : MonoBehaviour
             audioMusica.Play();
         }
 
+        CrearPeatones();
         iniciado = true;
         if (rondas.Length > 0)
             PrepararRonda();
@@ -236,6 +243,7 @@ public class GestorEnemigos : MonoBehaviour
     void PrepararRonda()
     {
         puntosUsados.Clear();
+        peatonesAvisadosEnRonda = false;
         pendientesAparicion = rondas[rondaActual].cantidad;
         esperandoZona = true;
         siguienteIntento = Time.time;
@@ -548,6 +556,130 @@ public class GestorEnemigos : MonoBehaviour
         };
         IniciarPatrulla(nuevoEnemigo);
         enemigos.Add(nuevoEnemigo);
+
+        if (!peatonesAvisadosEnRonda)
+        {
+            peatonesAvisadosEnRonda = true;
+            PeatonCivil.Evacuar(BuscarZonasSegurasPeatones());
+        }
+    }
+
+    private void CrearPeatones()
+    {
+        if (cantidadPeatones <= 0 || prefabsPeatones == null || prefabsPeatones.Length == 0 ||
+            controladorPeaton == null || sueloCarreteras == null)
+            return;
+
+        var posiciones = new List<Vector2>();
+        int intentos = 0;
+        while (posiciones.Count < cantidadPeatones && intentos++ < cantidadPeatones * 140)
+        {
+            Vector3 centro = rondas.Length > 0
+                ? rondas[posiciones.Count % rondas.Length].centro
+                : jugador.transform.position;
+            Vector2 desplazamiento = Random.insideUnitCircle.normalized * Random.Range(8f, 52f);
+            Vector3 candidato = centro + new Vector3(desplazamiento.x, 0f, desplazamiento.y);
+            if (!BuscarSueloValido(candidato, out Vector3 suelo))
+                continue;
+
+            Vector3 origen = candidato + Vector3.up * 100f;
+            if (!Physics.Raycast(origen, Vector3.down, out RaycastHit hit, 200f,
+                ~0, QueryTriggerInteraction.Ignore) || !hit.collider.transform.IsChildOf(sueloCarreteras))
+                continue;
+
+            Vector2 puntoPlano = new(suelo.x, suelo.z);
+            if (jugador != null && Vector2.Distance(puntoPlano,
+                new Vector2(jugador.transform.position.x, jugador.transform.position.z)) < 14f)
+                continue;
+
+            bool separado = true;
+            foreach (Vector2 usado in posiciones)
+                if ((usado - puntoPlano).sqrMagnitude < 9f)
+                {
+                    separado = false;
+                    break;
+                }
+            if (!separado)
+                continue;
+
+            Vector3 pies = suelo + Vector3.up * 0.35f;
+            Vector3 cabeza = suelo + Vector3.up * 1.4f;
+            if (Physics.CheckCapsule(pies, cabeza, 0.3f, ~0, QueryTriggerInteraction.Ignore))
+                continue;
+
+            GameObject prefab = prefabsPeatones[Random.Range(0, prefabsPeatones.Length)];
+            if (prefab == null)
+                continue;
+
+            GameObject peaton = Instantiate(prefab, suelo, Quaternion.Euler(0f, Random.Range(0f, 360f), 0f));
+            Bounds bounds = CalcularBounds(peaton);
+            peaton.transform.position += Vector3.up * (suelo.y - bounds.min.y);
+            peaton.name = "Peatón civil";
+            bool esMujer = prefab.name.Contains("f_");
+            peaton.AddComponent<PeatonCivil>().Inicializar(controladorPeaton, esMujer,
+                gritoPeatonMujer, gritoPeatonHombre);
+            posiciones.Add(puntoPlano);
+        }
+    }
+
+    private List<Vector3> BuscarZonasSegurasPeatones()
+    {
+        Vector3 centro = rondas.Length > 0 ? rondas[rondaActual].centro : transform.position;
+        Vector3 alejamiento = jugador != null
+            ? Vector3.ProjectOnPlane(centro - jugador.transform.position, Vector3.up).normalized
+            : Vector3.forward;
+        if (alejamiento.sqrMagnitude < 0.01f)
+            alejamiento = Vector3.forward;
+
+        var candidatas = new List<(float puntuacion, Vector3 posicion)>();
+        for (int radio = 55; radio <= 105; radio += 10)
+        for (int i = 0; i < 32; i++)
+        {
+            float angulo = 2f * Mathf.PI * i / 32f;
+            Vector3 direccion = new Vector3(Mathf.Cos(angulo), 0f, Mathf.Sin(angulo));
+            Vector3 candidato = centro + direccion * radio;
+            if (!BuscarSueloValido(candidato, out Vector3 suelo))
+                continue;
+
+            float distanciaAmenaza = float.PositiveInfinity;
+            foreach (Enemigo enemigo in enemigos)
+                if (enemigo.cuerpo != null)
+                    distanciaAmenaza = Mathf.Min(distanciaAmenaza,
+                        Vector3.ProjectOnPlane(suelo - enemigo.cuerpo.transform.position, Vector3.up).magnitude);
+
+            float puntuacion = distanciaAmenaza + radio * 0.3f +
+                Vector3.Dot(direccion, alejamiento) * 18f;
+            if (sueloCarreteras != null && Physics.Raycast(candidato + Vector3.up * 100f,
+                Vector3.down, out RaycastHit hit, 200f, ~0, QueryTriggerInteraction.Ignore) &&
+                hit.collider.transform.IsChildOf(sueloCarreteras))
+                puntuacion += 12f;
+
+            candidatas.Add((puntuacion, suelo));
+        }
+
+        candidatas.Sort((a, b) => b.puntuacion.CompareTo(a.puntuacion));
+        var refugios = new List<Vector3>();
+        foreach (var candidata in candidatas)
+        {
+            bool separada = true;
+            foreach (Vector3 refugio in refugios)
+                if (Vector3.ProjectOnPlane(candidata.posicion - refugio, Vector3.up).sqrMagnitude < 900f)
+                {
+                    separada = false;
+                    break;
+                }
+
+            if (!separada)
+                continue;
+
+            refugios.Add(candidata.posicion);
+            if (refugios.Count >= 8)
+                break;
+        }
+
+        if (refugios.Count == 0)
+            refugios.Add(centro + alejamiento * 85f);
+        return refugios;
     }
 
     // ---------- ELIMINAR ----------
