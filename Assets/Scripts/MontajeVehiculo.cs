@@ -59,7 +59,142 @@ public class MontajeVehiculo : MonoBehaviour
         return cercana;
     }
 
-    internal Vector3 AccesoConductora => salida.position;
+    internal Vector3 SiguientePuntoDeAcceso(Vector3 origen)
+    {
+        BoxCollider chasis = GetComponent<BoxCollider>();
+        Vector3 puerta = salida.position;
+        if (chasis == null || !SegmentoCruzaChasis(origen, puerta, chasis))
+            return puerta;
+
+        Vector3 centro = chasis.center;
+        Vector3 semiejes = chasis.size * 0.5f;
+        const float margen = 0.85f;
+        Vector2[] desvioLocal =
+        {
+            new(centro.x - semiejes.x - margen, centro.z - semiejes.z - margen),
+            new(centro.x - semiejes.x - margen, centro.z + semiejes.z + margen),
+            new(centro.x + semiejes.x + margen, centro.z - semiejes.z - margen),
+            new(centro.x + semiejes.x + margen, centro.z + semiejes.z + margen),
+            new(centro.x - semiejes.x - margen, centro.z),
+            new(centro.x + semiejes.x + margen, centro.z),
+            new(centro.x, centro.z - semiejes.z - margen),
+            new(centro.x, centro.z + semiejes.z + margen)
+        };
+
+        var puntos = new Vector3[desvioLocal.Length];
+        for (int i = 0; i < desvioLocal.Length; i++)
+        {
+            puntos[i] = transform.TransformPoint(new Vector3(desvioLocal[i].x, centro.y, desvioLocal[i].y));
+            puntos[i].y = puerta.y;
+        }
+
+        // Busca una cadena de puntos alrededor de la carrocería. Hace falta más
+        // de un giro cuando la zombi llega por el lado opuesto a la puerta.
+        int cantidad = puntos.Length;
+        var costes = new float[cantidad];
+        var anteriores = new int[cantidad];
+        var visitados = new bool[cantidad];
+        for (int i = 0; i < cantidad; i++)
+        {
+            costes[i] = SegmentoCruzaChasis(origen, puntos[i], chasis)
+                ? float.PositiveInfinity
+                : DistanciaHorizontal(origen, puntos[i]);
+            anteriores[i] = -1;
+        }
+
+        for (int paso = 0; paso < cantidad; paso++)
+        {
+            int actual = -1;
+            float menorCoste = float.PositiveInfinity;
+            for (int i = 0; i < cantidad; i++)
+                if (!visitados[i] && costes[i] < menorCoste)
+                {
+                    actual = i;
+                    menorCoste = costes[i];
+                }
+
+            if (actual < 0)
+                break;
+            visitados[actual] = true;
+
+            for (int siguiente = 0; siguiente < cantidad; siguiente++)
+            {
+                if (visitados[siguiente] || actual == siguiente ||
+                    SegmentoCruzaChasis(puntos[actual], puntos[siguiente], chasis))
+                    continue;
+
+                float coste = costes[actual] + DistanciaHorizontal(puntos[actual], puntos[siguiente]);
+                if (coste >= costes[siguiente])
+                    continue;
+
+                costes[siguiente] = coste;
+                anteriores[siguiente] = actual;
+            }
+        }
+
+        int ultimo = -1;
+        float mejorRecorrido = float.PositiveInfinity;
+        for (int i = 0; i < cantidad; i++)
+        {
+            if (!float.IsPositiveInfinity(costes[i]) && !SegmentoCruzaChasis(puntos[i], puerta, chasis))
+            {
+                float recorrido = costes[i] + DistanciaHorizontal(puntos[i], puerta);
+                if (recorrido < mejorRecorrido)
+                {
+                    ultimo = i;
+                    mejorRecorrido = recorrido;
+                }
+            }
+        }
+
+        if (ultimo < 0)
+            return puerta;
+
+        var ruta = new List<int>();
+        for (int cursor = ultimo; cursor >= 0; cursor = anteriores[cursor])
+            ruta.Add(cursor);
+        ruta.Reverse();
+        foreach (int indice in ruta)
+            if (DistanciaHorizontal(origen, puntos[indice]) > 0.65f)
+                return puntos[indice];
+
+        return puerta;
+    }
+
+    private static float DistanciaHorizontal(Vector3 a, Vector3 b) =>
+        Vector2.Distance(new Vector2(a.x, a.z), new Vector2(b.x, b.z));
+
+    private bool SegmentoCruzaChasis(Vector3 desde, Vector3 hasta, BoxCollider chasis)
+    {
+        Vector3 a = transform.InverseTransformPoint(desde);
+        Vector3 b = transform.InverseTransformPoint(hasta);
+        Vector3 centro = chasis.center;
+        Vector3 semiejes = chasis.size * 0.5f;
+        const float margen = 0.05f;
+        float minimoX = centro.x - semiejes.x - margen;
+        float maximoX = centro.x + semiejes.x + margen;
+        float minimoZ = centro.z - semiejes.z - margen;
+        float maximoZ = centro.z + semiejes.z + margen;
+        float inicio = 0f;
+        float fin = 1f;
+        return RecortarSegmento(a.x, b.x - a.x, minimoX, maximoX, ref inicio, ref fin) &&
+            RecortarSegmento(a.z, b.z - a.z, minimoZ, maximoZ, ref inicio, ref fin);
+    }
+
+    private static bool RecortarSegmento(float inicioEje, float direccion, float minimo, float maximo,
+        ref float inicio, ref float fin)
+    {
+        if (Mathf.Abs(direccion) < 0.0001f)
+            return inicioEje >= minimo && inicioEje <= maximo;
+
+        float uno = (minimo - inicioEje) / direccion;
+        float dos = (maximo - inicioEje) / direccion;
+        if (uno > dos)
+            (uno, dos) = (dos, uno);
+        inicio = Mathf.Max(inicio, uno);
+        fin = Mathf.Min(fin, dos);
+        return inicio <= fin;
+    }
 
     internal bool MontarZombi(Transform zombi, PlayerController objetivo)
     {

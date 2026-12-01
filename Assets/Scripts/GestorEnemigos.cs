@@ -696,14 +696,15 @@ public class GestorEnemigos : MonoBehaviour
             return true;
         }
 
-        Vector3 direccion = candidata.AccesoConductora - zombi.position;
+        Vector3 puntoAcceso = candidata.SiguientePuntoDeAcceso(zombi.position);
+        Vector3 direccion = puntoAcceso - zombi.position;
         direccion.y = 0f;
         if (direccion.sqrMagnitude < 0.12f)
             return false;
 
         Vector3 avance = direccion.normalized;
         if (ProyectilEnergia.BuscarImpacto(zombi.position + Vector3.up * 0.65f,
-            avance, 1.3f, zombi, null, out RaycastHit obstaculo))
+            avance, Mathf.Min(1.3f, direccion.magnitude), zombi, candidata.transform, out RaycastHit obstaculo))
         {
             Vector3 normal = Vector3.ProjectOnPlane(obstaculo.normal, Vector3.up).normalized;
             Vector3 tangente = Vector3.Cross(Vector3.up, normal);
