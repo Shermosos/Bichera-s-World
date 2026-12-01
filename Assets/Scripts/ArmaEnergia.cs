@@ -404,7 +404,7 @@ public class ProyectilEnergia : MonoBehaviour
         if (rondaPosesion >= 0)
             ControlarZombi(hit.collider.transform);
         else
-            EliminarEnemigo(hit.collider.transform);
+            DañarEnemigo(hit.collider.transform);
 
         CrearChispas(hit.point);
         Finalizar();
@@ -437,24 +437,26 @@ public class ProyectilEnergia : MonoBehaviour
         }
     }
 
-    void EliminarEnemigo(Transform golpeado)
+    void DañarEnemigo(Transform golpeado)
     {
-        bool eliminado = false;
-        foreach (GestorEnemigos gestor in FindObjectsByType<GestorEnemigos>())
+        VidaZombi vida = golpeado.GetComponentInParent<VidaZombi>();
+        if (vida == null)
         {
-            if (!gestor.isActiveAndEnabled || !gestor.Eliminar(golpeado))
-                continue;
+            // Algunos zombis pueden estar colocados directamente en la escena.
+            Animator animador = golpeado.GetComponentInParent<Animator>();
+            if (animador == null)
+                return;
 
-            eliminado = true;
-            break;
+            float baseY = animador.transform.position.y;
+            float cabeza = baseY + 1.8f;
+            foreach (Renderer renderer in animador.GetComponentsInChildren<Renderer>())
+                cabeza = Mathf.Max(cabeza, renderer.bounds.max.y);
+
+            vida = animador.gameObject.AddComponent<VidaZombi>();
+            vida.Inicializar(null, cabeza - baseY);
         }
 
-        // Zombis puestos a mano en la escena: se borra el objeto que tiene el Animator
-        if (!eliminado)
-        {
-            Animator anim = golpeado.GetComponentInParent<Animator>();
-            if (anim != null) Destroy(anim.gameObject);
-        }
+        vida.RecibirDisparo();
     }
 
     void CrearChispas(Vector3 posicion)

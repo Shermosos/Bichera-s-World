@@ -520,6 +520,7 @@ public class GestorEnemigos : MonoBehaviour
         }
 
         cuerpo.transform.rotation = Quaternion.Euler(0f, Random.Range(0f, 360f), 0f);
+        cuerpo.AddComponent<VidaZombi>().Inicializar(this, b.max.y - cuerpo.transform.position.y);
 
         Enemigo nuevoEnemigo = new Enemigo { cuerpo = cuerpo };
         IniciarPatrulla(nuevoEnemigo);

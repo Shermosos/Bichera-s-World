@@ -11,6 +11,7 @@ public sealed class CajaMunicion : MonoBehaviour
     [SerializeField] private float anguloApertura = -105f;
     [SerializeField] private AudioClip sonidoApertura;
 
+    private AudioSource audioApertura;
     private Quaternion rotacionCerrada;
     private float cerrarEn;
 
@@ -19,6 +20,16 @@ public sealed class CajaMunicion : MonoBehaviour
     private void Awake()
     {
         rotacionCerrada = tapa.localRotation;
+        if (sonidoApertura != null)
+        {
+            audioApertura = gameObject.AddComponent<AudioSource>();
+            audioApertura.playOnAwake = false;
+            audioApertura.spatialBlend = 1f;
+            audioApertura.rolloffMode = AudioRolloffMode.Linear;
+            audioApertura.minDistance = 5f;
+            audioApertura.maxDistance = 18f;
+            audioApertura.clip = sonidoApertura;
+        }
     }
 
     private void OnEnable() => cajas.Add(this);
@@ -59,8 +70,8 @@ public sealed class CajaMunicion : MonoBehaviour
     {
         tapa.localRotation = rotacionCerrada * Quaternion.Euler(anguloApertura, 0f, 0f);
         cerrarEn = Time.time + TiempoAbierta;
-        if (sonidoApertura != null)
-            AudioSource.PlayClipAtPoint(sonidoApertura, tapa.position, 0.8f);
+        if (audioApertura != null)
+            audioApertura.Play();
     }
 
     private void Cerrar()
