@@ -40,6 +40,13 @@ public class MontajeVehiculo : MonoBehaviour
     private bool[] colisionesIgnoradas;
     private Animator animadorConductora;
     private bool movimientoRaizConductora;
+    private Transform ciudadanoConductor;
+    private Renderer[] mallasCiudadano;
+    private bool[] mallasCiudadanoOcultas;
+    private Collider[] colisionadoresCiudadano;
+    private bool[] colisionadoresCiudadanoActivos;
+    private Vector3 posicionCuerpoDurantePosesion;
+    private Quaternion rotacionCuerpoDurantePosesion;
 
     private bool Disponible => isActiveAndEnabled && camioneta != null && camioneta.isActiveAndEnabled &&
         asiento != null && salida != null && !ocupada && conductoraZombi == null;
@@ -355,10 +362,13 @@ public class MontajeVehiculo : MonoBehaviour
             if (vehiculo.ocupada)
                 return vehiculo;
 
-            if (!vehiculo.Disponible || vehiculo.jugador != jugador || !jugador.isActiveAndEnabled || jugador.ZombiControlado != null)
+            if (!vehiculo.Disponible || vehiculo.jugador != jugador || !jugador.isActiveAndEnabled ||
+                (jugador.ZombiControlado != null && !jugador.EsCiudadanoControlado))
                 continue;
 
-            float distancia = (jugador.transform.position - vehiculo.asiento.position).sqrMagnitude;
+            Transform personaje = jugador.EsCiudadanoControlado && jugador.ZombiControlado != null
+                ? jugador.ZombiControlado : jugador.transform;
+            float distancia = (personaje.position - vehiculo.asiento.position).sqrMagnitude;
             if (distancia <= vehiculo.distanciaMontaje * vehiculo.distanciaMontaje && distancia < mejorDistancia)
             {
                 cercano = vehiculo;
@@ -430,6 +440,28 @@ public class MontajeVehiculo : MonoBehaviour
         if (cuerpoJugador == null)
             return false;
 
+        if (jugador.EsCiudadanoControlado && jugador.ZombiControlado != null)
+        {
+            ciudadanoConductor = jugador.ZombiControlado;
+            posicionCuerpoDurantePosesion = jugador.transform.position;
+            rotacionCuerpoDurantePosesion = jugador.transform.rotation;
+            ciudadanoConductor.GetComponent<PeatonCivil>()?.ActualizarMovimientoControlado(false, false, false);
+            ciudadanoConductor.GetComponent<DialogosCivil>()?.Presencia(false);
+            mallasCiudadano = ciudadanoConductor.GetComponentsInChildren<Renderer>(true);
+            mallasCiudadanoOcultas = new bool[mallasCiudadano.Length];
+            for (int i = 0; i < mallasCiudadano.Length; i++)
+            {
+                mallasCiudadanoOcultas[i] = mallasCiudadano[i].forceRenderingOff;
+                mallasCiudadano[i].forceRenderingOff = true;
+            }
+            colisionadoresCiudadano = ciudadanoConductor.GetComponentsInChildren<Collider>(true);
+            colisionadoresCiudadanoActivos = new bool[colisionadoresCiudadano.Length];
+            for (int i = 0; i < colisionadoresCiudadano.Length; i++)
+            {
+                colisionadoresCiudadanoActivos[i] = colisionadoresCiudadano[i].enabled;
+                colisionadoresCiudadano[i].enabled = false;
+            }
+        }
         ocupada = true;
         salidaBloqueadaHasta = 0f;
         cinematicoOriginal = cuerpoJugador.isKinematic;
@@ -493,9 +525,13 @@ public class MontajeVehiculo : MonoBehaviour
             velocimetro.enabled = false;
         CambiarPosicionAvisoVehiculo(false);
         Quaternion rotacion = Quaternion.Euler(0f, transform.eulerAngles.y, 0f);
-        jugador.transform.SetPositionAndRotation(posicion, rotacion);
-        cuerpoJugador.position = posicion;
-        cuerpoJugador.rotation = rotacion;
+        bool conduciaCiudadano = ciudadanoConductor != null;
+        RestaurarCiudadanoConductor(posicion, rotacion);
+        Vector3 posicionJugador = conduciaCiudadano ? posicionCuerpoDurantePosesion : posicion;
+        Quaternion rotacionJugador = conduciaCiudadano ? rotacionCuerpoDurantePosesion : rotacion;
+        jugador.transform.SetPositionAndRotation(posicionJugador, rotacionJugador);
+        cuerpoJugador.position = posicionJugador;
+        cuerpoJugador.rotation = rotacionJugador;
         cuerpoJugador.isKinematic = cinematicoOriginal;
         capsula.enabled = true;
         jugador.CambiarOcupacionVehiculo(false);
@@ -519,6 +555,28 @@ public class MontajeVehiculo : MonoBehaviour
             audioPuerta.PlayOneShot(sonidoPuerta);
 
         return true;
+    }
+
+    private void RestaurarCiudadanoConductor(Vector3 posicion, Quaternion rotacion)
+    {
+        if (ciudadanoConductor == null)
+            return;
+        ciudadanoConductor.SetPositionAndRotation(posicion, rotacion);
+        ciudadanoConductor.GetComponent<DialogosCivil>()?.Presencia(true);
+        for (int i = 0; i < mallasCiudadano.Length; i++)
+            if (mallasCiudadano[i] != null)
+                mallasCiudadano[i].forceRenderingOff = mallasCiudadanoOcultas[i];
+        for (int i = 0; i < colisionadoresCiudadano.Length; i++)
+            if (colisionadoresCiudadano[i] != null)
+                colisionadoresCiudadano[i].enabled = colisionadoresCiudadanoActivos[i];
+        // Reinicia la gravedad y el último suelo seguro sin soltar la posesión.
+        if (jugador.EsCiudadanoControlado && jugador.ZombiControlado == ciudadanoConductor)
+            jugador.ControlarCiudadano(ciudadanoConductor.GetComponent<PeatonCivil>());
+        ciudadanoConductor = null;
+        mallasCiudadano = null;
+        mallasCiudadanoOcultas = null;
+        colisionadoresCiudadano = null;
+        colisionadoresCiudadanoActivos = null;
     }
 
     private void CambiarPosicionAvisoVehiculo(bool conduciendo)
@@ -581,7 +639,10 @@ public class MontajeVehiculo : MonoBehaviour
     void ActualizarPosicionConductor()
     {
         Quaternion rotacion = Quaternion.Euler(0f, asiento.eulerAngles.y, 0f);
-        jugador.transform.SetPositionAndRotation(asiento.position, rotacion);
+        if (ciudadanoConductor != null)
+            ciudadanoConductor.SetPositionAndRotation(asiento.position, rotacion);
+        else
+            jugador.transform.SetPositionAndRotation(asiento.position, rotacion);
 
         Vector3 objetivoCamara = camaraConduccion.position;
         Vector3 haciaCamara = objetivoCamara - asiento.position;
