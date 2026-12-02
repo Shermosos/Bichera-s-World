@@ -76,8 +76,34 @@ public sealed class DialogosCivil : MonoBehaviour
         "¡Eh! ¿Qué me está pasando?|Mis pies se mueven solos.|Espero que sepas adónde vamos.|¡Ten cuidado conmigo!|Esto es muy raro.|¿Ahora tú decides el camino?|Vamos, pero sin meternos en líos.|Avísame cuando pueda volver a lo mío.",
         "De vuelta a mi rincón del barrio.|Voy a comprobar que todo sigue bien.|Por fin, mi calle de siempre.|Toca retomar el día.|Me alegra volver a casa.|Espero encontrar a los vecinos.|Esta zona me resulta familiar.|Aquí es donde quería estar."
     };
-    private static readonly string[] Nombres = { "Alex", "Cris", "Dani", "Fran", "Noa", "Sam", "Ari", "Pau", "Andrea", "Mar", "Robin", "Charlie" };
-    private static readonly string[] Oficios = { "panadería", "sanidad", "taller", "estudiante", "vecindario", "reparto" };
+    private static readonly string[] NombresHombre = {
+        "Alejandro", "Carlos", "Daniel", "Francisco", "Javier", "Sergio", "Adrián", "Pablo",
+        "Andrés", "Marcos", "Rubén", "Diego", "Miguel", "Antonio", "Luis", "Manuel",
+        "Hugo", "Raúl", "Iván", "Jorge", "David", "Pedro", "Álvaro", "Gabriel"
+    };
+    private static readonly string[] NombresMujer = {
+        "Lucía", "Carla", "Daniela", "Sara", "Laura", "Elena", "Adriana", "Paula",
+        "Andrea", "Marta", "Irene", "Claudia", "María", "Ana", "Julia", "Carmen",
+        "Alba", "Rocío", "Eva", "Cristina", "Natalia", "Patricia", "Sofía", "Valeria"
+    };
+    private static readonly string[] Apellidos = {
+        "García", "Martín", "López", "Sánchez", "Pérez", "Gómez", "Ruiz", "Díaz",
+        "Romero", "Torres", "Navarro", "Serrano", "Molina", "Ortega", "Delgado", "Castro"
+    };
+    private static readonly string[][] Oficios = {
+        new[] { "panadero", "enfermero", "mecánico", "estudiante", "vecino", "repartidor" },
+        new[] { "panadera", "enfermera", "mecánica", "estudiante", "vecina", "repartidora" }
+    };
+    // Las terminaciones se adaptan al personaje que habla, nunca al jugador ni a los zombis.
+    private static readonly string[] VozPersonal = {
+        "Soy {oficio} de este barrio, seguro que nos hemos cruzado.|Hoy estoy animad{o}; apetece pasear.|Estoy cansad{o}, pero me viene bien caminar.|Estoy despiert{o} desde primera hora.",
+        "¡No estoy preparad{o} para otra invasión!|¡Estoy asustad{o}, vamos al refugio!|¡No pienso quedarme aquí parad{o}!|¡Soy {oficio}, no una cena para zombis!",
+        "¡Estoy atrapad{o}, necesito salir!|¡No quiero quedarme sol{o} aquí!|¡Estoy rodead{o}, ayudadme!|¡Estoy agotad{o}, pero no voy a parar!",
+        "Aquí me siento más segur{o}.|Estoy cansad{o}; necesito sentarme un momento.|Me quedo atent{o} por si llega alguien más.|No estoy herid{o}, solo necesito respirar.",
+        "¡Estoy viv{o}, todavía no me lo creo!|Me quedo mucho más tranquil{o}.|Estoy agradecid{o} por lo que has hecho.|¡Qué orgullos{o} estoy de este barrio!",
+        "¡Me he quedado sin control de mis piernas!|Estoy confundid{o}; ¿adónde me llevas?|¡No quiero acabar metid{o} en otro lío!|Soy {oficio}; espero que eso te sirva de algo.",
+        "Ya estoy list{o} para volver a mi rutina.|Me alegra haber vuelto san{o} y salv{o}.|Estoy content{o} de ver mi calle otra vez.|Voy a seguir con lo mío; soy {oficio} y aún tengo cosas que hacer."
+    };
     private readonly Dictionary<Evento, List<int>> bolsas = new();
     private readonly Dictionary<Evento, int> ultimas = new();
     private readonly float[] proximosEventos = new float[7];
@@ -87,6 +113,7 @@ public sealed class DialogosCivil : MonoBehaviour
     private Camera camara;
     private int personalidad;
     private string nombre;
+    private bool esMujer;
     private float caduca;
     private float siguienteCharla;
     private float programadoPara;
@@ -96,11 +123,13 @@ public sealed class DialogosCivil : MonoBehaviour
     private bool visible;
     private bool tranquilo = true;
 
-    internal void Inicializar(int identidad)
+    internal void Inicializar(int identidad, bool mujer)
     {
+        esMujer = mujer;
         personalidad = identidad % Personajes.Length;
-        nombre = Nombres[identidad % Nombres.Length] + " " + (identidad / Nombres.Length + 1);
-        gameObject.name = nombre + " · " + Oficios[personalidad];
+        string[] nombres = esMujer ? NombresMujer : NombresHombre;
+        nombre = nombres[identidad % nombres.Length] + " " + Apellidos[(identidad / nombres.Length) % Apellidos.Length];
+        gameObject.name = nombre + " · " + Oficios[esMujer ? 1 : 0][personalidad];
         siguienteCharla = Time.time + Random.Range(1f, 4f);
     }
 
@@ -142,12 +171,13 @@ public sealed class DialogosCivil : MonoBehaviour
     {
         string[] propias = Personajes[personalidad][(int)evento].Split('|');
         string[] comunes = Comunes[(int)evento].Split('|');
+        string[] personales = VozPersonal[(int)evento].Split('|');
         // Bolsas independientes: agota las frases antes de volver a mezclarlas.
         if (!bolsas.TryGetValue(evento, out List<int> bolsa))
             bolsas[evento] = bolsa = new List<int>();
         if (bolsa.Count == 0)
         {
-            for (int i = 0; i < propias.Length + comunes.Length; i++) bolsa.Add(i);
+            for (int i = 0; i < propias.Length + comunes.Length + personales.Length; i++) bolsa.Add(i);
             for (int i = bolsa.Count - 1; i > 0; i--)
             {
                 int j = Random.Range(0, i + 1);
@@ -159,7 +189,11 @@ public sealed class DialogosCivil : MonoBehaviour
         int indice = bolsa[bolsa.Count - 1];
         bolsa.RemoveAt(bolsa.Count - 1);
         ultimas[evento] = indice;
-        return indice < propias.Length ? propias[indice] : comunes[indice - propias.Length];
+        string frase = indice < propias.Length ? propias[indice]
+            : indice < propias.Length + comunes.Length ? comunes[indice - propias.Length]
+            : personales[indice - propias.Length - comunes.Length];
+        return frase.Replace("{o}", esMujer ? "a" : "o")
+            .Replace("{oficio}", Oficios[esMujer ? 1 : 0][personalidad]);
     }
 
     private void LateUpdate()

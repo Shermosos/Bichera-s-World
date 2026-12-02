@@ -207,7 +207,7 @@ public sealed class PeatonCivil : MonoBehaviour
         renderizadores = GetComponentsInChildren<Renderer>(true);
         colisionadores = GetComponentsInChildren<Collider>(true);
         dialogos = gameObject.AddComponent<DialogosCivil>();
-        dialogos.Inicializar(Mathf.Max(0, peatones.IndexOf(this)));
+        dialogos.Inicializar(Mathf.Max(0, peatones.IndexOf(this)), esMujer);
         MostrarCuerpo(false);
         CambiarAnimacion(Caminar);
     }
