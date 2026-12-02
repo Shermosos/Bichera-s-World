@@ -81,6 +81,10 @@ public sealed class PeatonCivil : MonoBehaviour
     private bool huyendo;
     private bool gritoReproducido;
     private bool controladoPorJugador;
+    private bool muriendo;
+    private readonly List<Transform> apoyosMuerte = new();
+    private float alturaSueloMuerte;
+    private bool ajustarMuerteAlSuelo;
     private Vector3 escalaOriginal;
 
     private void OnEnable() => peatones.Add(this);
@@ -98,7 +102,7 @@ public sealed class PeatonCivil : MonoBehaviour
             return;
 
         for (int i = 0; i < peatones.Count; i++)
-            if (peatones[i] != null && !peatones[i].controladoPorJugador)
+            if (peatones[i] != null && !peatones[i].muriendo && !peatones[i].controladoPorJugador)
                 peatones[i].IniciarHuida(destinos, i % destinos.Count);
     }
 
@@ -106,7 +110,7 @@ public sealed class PeatonCivil : MonoBehaviour
     {
         foreach (PeatonCivil peaton in peatones)
         {
-            if (peaton == null || !peaton.iniciado || !peaton.huyendo)
+            if (peaton == null || peaton.muriendo || !peaton.iniciado || !peaton.huyendo)
                 continue;
 
             peaton.regresando = true;
@@ -274,7 +278,7 @@ public sealed class PeatonCivil : MonoBehaviour
 
     private void Update()
     {
-        if (!iniciado || controladoPorJugador)
+        if (!iniciado || muriendo || controladoPorJugador)
             return;
 
         if (Time.time >= siguienteRevisionPresencia)
@@ -343,6 +347,88 @@ public sealed class PeatonCivil : MonoBehaviour
             siguientePaseo = Time.time;
             CambiarAnimacion(Caminar);
         }
+    }
+
+    internal void RecibirDisparo()
+    {
+        if (!iniciado || muriendo || retirado)
+            return;
+        muriendo = true;
+        if (calculoRuta != null)
+        {
+            StopCoroutine(calculoRuta);
+            calculoRuta = null;
+        }
+        if (controladoPorJugador)
+        {
+            PlayerController jugador = FindAnyObjectByType<PlayerController>();
+            if (jugador != null && jugador.ZombiControlado == transform)
+                jugador.ControlarZombi(null);
+        }
+        dialogos?.Presencia(false);
+        audioGrito?.Stop();
+        foreach (Collider colisionador in colisionadores)
+            colisionador.enabled = false;
+        transform.localScale = escalaOriginal;
+        const float velocidadAnimacionMuerte = 1.2f;
+        float duracion = 4.94f / velocidadAnimacionMuerte;
+        if (animador != null)
+        {
+            animador.enabled = true;
+            animador.speed = velocidadAnimacionMuerte;
+            animador.applyRootMotion = false;
+            animador.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+            if (animador.isHuman && BuscarSuelo(transform.position, out Vector3 sueloMuerte))
+            {
+                alturaSueloMuerte = sueloMuerte.y;
+                HumanBodyBones[] huesos = {
+                    HumanBodyBones.LeftFoot, HumanBodyBones.RightFoot,
+                    HumanBodyBones.LeftToes, HumanBodyBones.RightToes,
+                    HumanBodyBones.LeftLowerLeg, HumanBodyBones.RightLowerLeg,
+                    HumanBodyBones.Hips, HumanBodyBones.Spine, HumanBodyBones.Chest,
+                    HumanBodyBones.Head, HumanBodyBones.LeftHand, HumanBodyBones.RightHand,
+                    HumanBodyBones.LeftLowerArm, HumanBodyBones.RightLowerArm,
+                    HumanBodyBones.LeftUpperArm, HumanBodyBones.RightUpperArm
+                };
+                foreach (HumanBodyBones hueso in huesos)
+                {
+                    Transform apoyo = animador.GetBoneTransform(hueso);
+                    if (apoyo != null)
+                        apoyosMuerte.Add(apoyo);
+                }
+                ajustarMuerteAlSuelo = apoyosMuerte.Count > 0;
+            }
+            int muerte = Animator.StringToHash("Base Layer.Brutal Assassination");
+            if (animador.HasState(0, muerte))
+            {
+                animador.Play(muerte, 0, 0f);
+                animador.Update(0f);
+                duracion = Mathf.Max(0.1f, animador.GetCurrentAnimatorStateInfo(0).length / velocidadAnimacionMuerte);
+            }
+        }
+        Destroy(gameObject, duracion);
+    }
+
+    private void LateUpdate()
+    {
+        if (!muriendo || !ajustarMuerteAlSuelo)
+            return;
+
+        // Corrige después de evaluar la pose: también mantiene el cuerpo apoyado al caer.
+        float puntoMasBajo = float.PositiveInfinity;
+        Transform apoyoMasBajo = null;
+        foreach (Transform apoyo in apoyosMuerte)
+            if (apoyo != null && apoyo.position.y < puntoMasBajo)
+            {
+                puntoMasBajo = apoyo.position.y;
+                apoyoMasBajo = apoyo;
+            }
+        if (apoyoMasBajo == null)
+            return;
+        if (BuscarSuelo(apoyoMasBajo.position, out Vector3 suelo))
+            alturaSueloMuerte = suelo.y;
+        const float grosorCuerpo = 0.07f;
+        transform.position += Vector3.up * (alturaSueloMuerte + grosorCuerpo - puntoMasBajo);
     }
 
     internal void ActualizarMovimientoControlado(bool moviendose, bool corriendo, bool agachado)

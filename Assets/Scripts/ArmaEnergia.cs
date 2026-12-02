@@ -377,7 +377,7 @@ public class ProyectilEnergia : MonoBehaviour
             return;
 
         if (BuscarImpacto(transform.position, dir, paso + 0.1f, ignorar, zombiEmisor,
-            out RaycastHit impacto, true, rondaPosesion >= 0))
+            out RaycastHit impacto, true, true))
         {
             Impacto(impacto);
             return;
@@ -482,6 +482,12 @@ public class ProyectilEnergia : MonoBehaviour
 
     void DañarEnemigo(Transform golpeado)
     {
+        PeatonCivil civil = golpeado.GetComponentInParent<PeatonCivil>();
+        if (civil != null)
+        {
+            civil.RecibirDisparo();
+            return;
+        }
         VidaZombi vida = golpeado.GetComponentInParent<VidaZombi>();
         if (vida == null)
         {
