@@ -22,6 +22,46 @@ public sealed class PeatonCivil : MonoBehaviour
     private Transform calles;
     private Coroutine calculoRuta;
     private Vector3 destinoPaseo;
+    private Vector3 zonaPaseo;
+    private bool regresando;
+    private bool retirado;
+    private Renderer[] renderizadores;
+    private Collider[] colisionadores;
+    private float siguienteRevisionPresencia;
+    private static readonly Plane[] planosCamara = new Plane[6];
+    private static int fotogramaCamara = -1;
+
+    internal static Vector3 PosicionJugador()
+    {
+        Camera camara = Camera.main;
+        return camara != null ? camara.transform.position : Vector3.zero;
+    }
+
+    internal static bool EnVista(Vector3 posicion)
+    {
+        Camera camara = Camera.main;
+        if (camara == null)
+            return true;
+        // Incluye el cuerpo entero y un margen para los bordes de pantalla.
+        if (fotogramaCamara != Time.frameCount)
+        {
+            GeometryUtility.CalculateFrustumPlanes(camara, planosCamara);
+            fotogramaCamara = Time.frameCount;
+        }
+        return GeometryUtility.TestPlanesAABB(planosCamara,
+            new Bounds(posicion + Vector3.up, new Vector3(3f, 4f, 3f)));
+    }
+
+    private void MostrarCuerpo(bool visible)
+    {
+        retirado = !visible;
+        foreach (Renderer renderizador in renderizadores)
+            renderizador.forceRenderingOff = !visible;
+        foreach (Collider colisionador in colisionadores)
+            colisionador.enabled = visible;
+        if (animador != null)
+            animador.enabled = visible;
+    }
     private Vector3 zonaSegura;
     private Vector3 centroRefugio;
     private float velocidadCaminar = 1.45f;
@@ -57,6 +97,21 @@ public sealed class PeatonCivil : MonoBehaviour
         for (int i = 0; i < peatones.Count; i++)
             if (peatones[i] != null && !peatones[i].controladoPorJugador)
                 peatones[i].IniciarHuida(destinos, i % destinos.Count);
+    }
+
+    internal static void VolverAZonasDePaseo()
+    {
+        foreach (PeatonCivil peaton in peatones)
+        {
+            if (peaton == null || !peaton.iniciado || !peaton.huyendo)
+                continue;
+
+            peaton.regresando = true;
+            peaton.CambiarRefugio(peaton.refugioActual);
+            peaton.zonaSegura = peaton.zonaPaseo;
+            peaton.gritoReproducido = false;
+            peaton.audioGrito?.Stop();
+        }
     }
 
     internal void Inicializar(RuntimeAnimatorController controlador, bool esMujer,
@@ -143,7 +198,11 @@ public sealed class PeatonCivil : MonoBehaviour
         calles = GameObject.Find("RoadSystem")?.transform;
         siguientePaseo = Time.time;
         posicionAnterior = transform.position;
+        zonaPaseo = transform.position;
         iniciado = true;
+        renderizadores = GetComponentsInChildren<Renderer>(true);
+        colisionadores = GetComponentsInChildren<Collider>(true);
+        MostrarCuerpo(false);
         CambiarAnimacion(Caminar);
     }
 
@@ -212,6 +271,39 @@ public sealed class PeatonCivil : MonoBehaviour
         if (!iniciado || controladoPorJugador)
             return;
 
+        if (Time.time >= siguienteRevisionPresencia)
+        {
+            siguienteRevisionPresencia = Time.time + Random.Range(0.4f, 0.8f);
+            float distancia = Vector3.ProjectOnPlane(zonaPaseo - PosicionJugador(), Vector3.up).magnitude;
+            if (retirado && (!huyendo || regresando) && distancia < 110f && distancia > 14f && !EnVista(zonaPaseo) &&
+                !Physics.CheckCapsule(zonaPaseo + Vector3.up * 0.4f, zonaPaseo + Vector3.up * 1.4f,
+                    0.3f, ~0, QueryTriggerInteraction.Ignore))
+            {
+                transform.position = zonaPaseo;
+                huyendo = false;
+                regresando = false;
+                siguientePaseo = Time.time;
+                MostrarCuerpo(true);
+                CambiarAnimacion(Caminar);
+            }
+            else if (!retirado && !EnVista(transform.position) &&
+                ((!huyendo && distancia > 140f) ||
+                 (huyendo && (regresando ||
+                    Vector3.ProjectOnPlane(transform.position - zonaPaseo, Vector3.up).sqrMagnitude > 400f ||
+                    Vector3.ProjectOnPlane(transform.position - centroRefugio, Vector3.up).sqrMagnitude < 625f))))
+            {
+                if (calculoRuta != null)
+                {
+                    StopCoroutine(calculoRuta);
+                    calculoRuta = null;
+                }
+                audioGrito?.Stop();
+                MostrarCuerpo(false);
+            }
+        }
+        if (retirado)
+            return;
+
         if (huyendo)
         {
             ActualizarHuida();
@@ -266,17 +358,27 @@ public sealed class PeatonCivil : MonoBehaviour
         siguientePaseo = Time.time + Random.Range(4f, 9f);
         for (int intento = 0; intento < 24; intento++)
         {
-            Vector2 desplazamiento = Random.insideUnitCircle * Random.Range(7f, 17f);
-            Vector3 candidato = transform.position + new Vector3(desplazamiento.x, 0f, desplazamiento.y);
+            Vector2 desplazamiento = Random.insideUnitCircle * 10f;
+            Vector3 candidato = zonaPaseo + new Vector3(desplazamiento.x, 0f, desplazamiento.y);
             if (!BuscarSuelo(candidato, out destinoPaseo))
                 continue;
 
             if (mapa != null && !mapa.TramoLibre(transform.position, destinoPaseo))
                 continue;
+            bool ocupado = false;
+            foreach (PeatonCivil otro in peatones)
+                if (otro != null && otro != this && !otro.retirado &&
+                    Vector3.ProjectOnPlane(otro.transform.position - destinoPaseo, Vector3.up).sqrMagnitude < 16f)
+                {
+                    ocupado = true;
+                    break;
+                }
+            if (ocupado)
+                continue;
             return;
         }
 
-        destinoPaseo = transform.position + transform.forward * 6f;
+        destinoPaseo = transform.position;
     }
 
     private bool BuscarSuelo(Vector3 punto, out Vector3 suelo)
@@ -302,6 +404,7 @@ public sealed class PeatonCivil : MonoBehaviour
             calculoRuta = null;
         }
         huyendo = true;
+        regresando = false;
         refugios.Clear();
         for (int i = 0; i < destinos.Count; i++)
             refugios.Add(destinos[i]);
@@ -318,7 +421,7 @@ public sealed class PeatonCivil : MonoBehaviour
         siguienteComprobacionAmenaza = Time.time + Random.Range(0.1f, 0.7f);
         posicionAnterior = transform.position;
         CambiarAnimacion(Correr);
-        if (!gritoReproducido && audioGrito != null)
+        if (!retirado && !gritoReproducido && audioGrito != null)
         {
             gritoReproducido = true;
             audioGrito.PlayDelayed(Random.Range(0f, 1.2f));
@@ -327,7 +430,8 @@ public sealed class PeatonCivil : MonoBehaviour
 
     private void ActualizarHuida()
     {
-        ComprobarAmenazaCercana();
+        if (!regresando)
+            ComprobarAmenazaCercana();
         Vector3 haciaZona = Vector3.ProjectOnPlane(zonaSegura - transform.position, Vector3.up);
         if (haciaZona.sqrMagnitude < 16f)
         {
@@ -335,6 +439,16 @@ public sealed class PeatonCivil : MonoBehaviour
             {
                 StopCoroutine(calculoRuta);
                 calculoRuta = null;
+            }
+            if (regresando)
+            {
+                huyendo = false;
+                regresando = false;
+                camino.Clear();
+                caminoNuevo.Clear();
+                siguientePaseo = Time.time;
+                CambiarAnimacion(Caminar);
+                return;
             }
             ElegirPuntoEnRefugio();
             haciaZona = Vector3.ProjectOnPlane(zonaSegura - transform.position, Vector3.up);
@@ -367,10 +481,11 @@ public sealed class PeatonCivil : MonoBehaviour
             destino = camino[++puntoRuta];
 
         Vector3 direccion = Vector3.ProjectOnPlane(destino - transform.position, Vector3.up).normalized;
-        Vector3 escape = DireccionEscapeZombis(16f);
+        Vector3 escape = regresando ? Vector3.zero : DireccionEscapeZombis(16f);
         if (escape.sqrMagnitude > 0.01f)
             direccion = (direccion * 0.65f + escape * 1.35f).normalized;
-        Mover(EsquivarObstaculo(direccion), velocidadHuida, Correr);
+        Mover(EsquivarObstaculo(direccion), regresando ? velocidadCaminar : velocidadHuida,
+            regresando ? Caminar : Correr);
     }
 
     private void ComprobarAmenazaCercana()
@@ -432,6 +547,10 @@ public sealed class PeatonCivil : MonoBehaviour
             }
 
             float puntuacion = amenazaMinima * 3.2f - recorrido * 0.75f;
+            foreach (PeatonCivil otro in peatones)
+                if (otro != null && otro != this && otro.huyendo && !otro.regresando &&
+                    Vector3.ProjectOnPlane(otro.centroRefugio - refugios[i], Vector3.up).sqrMagnitude < 625f)
+                    puntuacion -= 12f;
             if (i == actual)
                 puntuacion += 8f;
             if (puntuacion > mejorPuntuacion)

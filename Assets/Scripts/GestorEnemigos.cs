@@ -606,7 +606,7 @@ public class GestorEnemigos : MonoBehaviour
 
             bool separado = true;
             foreach (Vector2 usado in posiciones)
-                if ((usado - puntoPlano).sqrMagnitude < 9f)
+                if ((usado - puntoPlano).sqrMagnitude < 36f)
                 {
                     separado = false;
                     break;
@@ -645,7 +645,7 @@ public class GestorEnemigos : MonoBehaviour
         for (int i = 1; i < tramos.Length; i++)
             limites.Encapsulate(tramos[i].bounds);
 
-        const float paso = 9f;
+        const float paso = 5f;
         for (float x = limites.min.x; x <= limites.max.x; x += paso)
         for (float z = limites.min.z; z <= limites.max.z; z += paso)
         {
@@ -721,6 +721,8 @@ public class GestorEnemigos : MonoBehaviour
         enemigos.Remove(e);
         e.cuerpo.SetActive(false);
         Destroy(e.cuerpo);
+        if (enemigos.Count == 0 && pendientesAparicion == 0)
+            PeatonCivil.VolverAZonasDePaseo();
         ActualizarEstadoRonda();
         return true;
     }
