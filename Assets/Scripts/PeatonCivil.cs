@@ -17,6 +17,8 @@ public sealed class PeatonCivil : MonoBehaviour
     private readonly List<Vector3> refugios = new();
     private readonly Collider[] amenazasCercanas = new Collider[24];
     private Animator animador;
+    private DialogosCivil dialogos;
+    private bool refugioAnunciado;
     private AudioSource audioGrito;
     private RutaCamioneta mapa;
     private Transform calles;
@@ -61,6 +63,7 @@ public sealed class PeatonCivil : MonoBehaviour
             colisionador.enabled = visible;
         if (animador != null)
             animador.enabled = visible;
+        dialogos?.Presencia(visible);
     }
     private Vector3 zonaSegura;
     private Vector3 centroRefugio;
@@ -111,6 +114,7 @@ public sealed class PeatonCivil : MonoBehaviour
             peaton.zonaSegura = peaton.zonaPaseo;
             peaton.gritoReproducido = false;
             peaton.audioGrito?.Stop();
+            peaton.dialogos?.Reaccionar(DialogosCivil.Evento.Fin);
         }
     }
 
@@ -202,6 +206,8 @@ public sealed class PeatonCivil : MonoBehaviour
         iniciado = true;
         renderizadores = GetComponentsInChildren<Renderer>(true);
         colisionadores = GetComponentsInChildren<Collider>(true);
+        dialogos = gameObject.AddComponent<DialogosCivil>();
+        dialogos.Inicializar(Mathf.Max(0, peatones.IndexOf(this)));
         MostrarCuerpo(false);
         CambiarAnimacion(Caminar);
     }
@@ -284,6 +290,7 @@ public sealed class PeatonCivil : MonoBehaviour
                 regresando = false;
                 siguientePaseo = Time.time;
                 MostrarCuerpo(true);
+                dialogos?.Reaccionar(DialogosCivil.Evento.Regreso);
                 CambiarAnimacion(Caminar);
             }
             else if (!retirado && !EnVista(transform.position) &&
@@ -321,6 +328,8 @@ public sealed class PeatonCivil : MonoBehaviour
     internal void EstablecerControlJugador(bool controlado)
     {
         controladoPorJugador = controlado;
+        if (controlado)
+            dialogos?.Reaccionar(DialogosCivil.Evento.Control);
         if (calculoRuta != null)
         {
             StopCoroutine(calculoRuta);
@@ -405,6 +414,8 @@ public sealed class PeatonCivil : MonoBehaviour
         }
         huyendo = true;
         regresando = false;
+        refugioAnunciado = false;
+        dialogos?.Reaccionar(DialogosCivil.Evento.Llegada);
         refugios.Clear();
         for (int i = 0; i < destinos.Count; i++)
             refugios.Add(destinos[i]);
@@ -448,7 +459,13 @@ public sealed class PeatonCivil : MonoBehaviour
                 caminoNuevo.Clear();
                 siguientePaseo = Time.time;
                 CambiarAnimacion(Caminar);
+                dialogos?.Reaccionar(DialogosCivil.Evento.Regreso);
                 return;
+            }
+            if (!refugioAnunciado)
+            {
+                refugioAnunciado = true;
+                dialogos?.Reaccionar(DialogosCivil.Evento.Refugio);
             }
             ElegirPuntoEnRefugio();
             haciaZona = Vector3.ProjectOnPlane(zonaSegura - transform.position, Vector3.up);
@@ -513,6 +530,8 @@ public sealed class PeatonCivil : MonoBehaviour
 
         if (amenaza == null)
             return;
+
+        dialogos?.Reaccionar(DialogosCivil.Evento.Peligro);
 
         int mejorRefugio = ElegirMejorRefugio(refugioActual);
 
@@ -588,6 +607,7 @@ public sealed class PeatonCivil : MonoBehaviour
             calculoRuta = null;
         }
         refugioActual = indice;
+        refugioAnunciado = false;
         centroRefugio = refugios[indice];
         zonaSegura = centroRefugio;
         camino.Clear();
