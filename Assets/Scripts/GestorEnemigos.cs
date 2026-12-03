@@ -11,6 +11,13 @@ public class GestorEnemigos : MonoBehaviour
     [Header("Referencias")]
     public GameObject enemigoPrefab;
     [SerializeField] private GameObject enemigoAlternativo;
+    [SerializeField] private GameObject[] prefabsPeatones = System.Array.Empty<GameObject>();
+    [SerializeField] private RuntimeAnimatorController controladorPeaton;
+    [SerializeField] private AudioClip gritoPeatonMujer;
+    [SerializeField] private AudioClip gritoPeatonHombre;
+    [SerializeField, Min(0)] private int cantidadPeatones = 100;
+    [Tooltip("Centros usados para repartir civiles por todo el mapa, incluida la calle norte.")]
+    [SerializeField] private Vector3[] zonasPeatones = System.Array.Empty<Vector3>();
 
     [System.Serializable]
     private struct Ronda
@@ -87,6 +94,7 @@ public class GestorEnemigos : MonoBehaviour
     private bool iniciado;
     private bool esperandoZona;
     private bool creditosPendientes;
+    private bool peatonesAvisadosEnRonda;
     private Vector3 centroCirculo;
     private LineRenderer circuloZona;
     private Material materialCirculo;
@@ -138,6 +146,7 @@ public class GestorEnemigos : MonoBehaviour
             audioMusica.Play();
         }
 
+        CrearPeatones();
         iniciado = true;
         if (rondas.Length > 0)
             PrepararRonda();
@@ -239,6 +248,7 @@ public class GestorEnemigos : MonoBehaviour
     void PrepararRonda()
     {
         puntosUsados.Clear();
+        peatonesAvisadosEnRonda = false;
         pendientesAparicion = rondas[rondaActual].cantidad;
         esperandoZona = true;
         siguienteIntento = Time.time;
@@ -366,7 +376,9 @@ public class GestorEnemigos : MonoBehaviour
         Vector3 haciaObjetivo = HaciaZonaActual();
         if (esperandoZona)
         {
-            Vector3 rumboLocal = transform.InverseTransformDirection(haciaObjetivo);
+            Transform puntoDeVistaRonda = jugador != null && jugador.ZombiControlado != null
+                ? jugador.ZombiControlado : transform;
+            Vector3 rumboLocal = puntoDeVistaRonda.InverseTransformDirection(haciaObjetivo);
             float angulo = Mathf.Atan2(rumboLocal.x, rumboLocal.z) * Mathf.Rad2Deg;
             float giro = Mathf.Abs(angulo);
             string indicacion = giro < 25f ? "Sigue recto"
@@ -399,7 +411,9 @@ public class GestorEnemigos : MonoBehaviour
 
     Vector3 HaciaZonaActual()
     {
-        Vector3 direccion = centroCirculo - transform.position;
+        Transform puntoDeVista = jugador != null && jugador.ZombiControlado != null
+            ? jugador.ZombiControlado : transform;
+        Vector3 direccion = centroCirculo - puntoDeVista.position;
         direccion.y = 0f;
         return direccion;
     }
@@ -551,6 +565,147 @@ public class GestorEnemigos : MonoBehaviour
         };
         IniciarPatrulla(nuevoEnemigo);
         enemigos.Add(nuevoEnemigo);
+
+        if (!peatonesAvisadosEnRonda)
+        {
+            peatonesAvisadosEnRonda = true;
+            PeatonCivil.Evacuar(BuscarZonasSegurasPeatones());
+        }
+    }
+
+    private void CrearPeatones()
+    {
+        if (cantidadPeatones <= 0 || prefabsPeatones == null || prefabsPeatones.Length == 0 ||
+            controladorPeaton == null || sueloCarreteras == null)
+            return;
+
+        List<Vector3> candidatas = MuestrearTodaLaRedDeCarreteras();
+        var posiciones = new List<Vector2>();
+        while (posiciones.Count < cantidadPeatones && candidatas.Count > 0)
+        {
+            // Escoger siempre el punto más alejado de los ya usados produce una
+            // distribución uniforme incluso en calles largas como la del norte.
+            int mejorIndice = 0;
+            float mejorSeparacion = float.NegativeInfinity;
+            for (int i = 0; i < candidatas.Count; i++)
+            {
+                Vector2 punto = new(candidatas[i].x, candidatas[i].z);
+                float separacion = posiciones.Count == 0 ? Random.value * 100f : float.PositiveInfinity;
+                foreach (Vector2 usada in posiciones)
+                    separacion = Mathf.Min(separacion, (punto - usada).sqrMagnitude);
+                if (separacion > mejorSeparacion)
+                {
+                    mejorSeparacion = separacion;
+                    mejorIndice = i;
+                }
+            }
+            Vector3 suelo = candidatas[mejorIndice];
+            candidatas.RemoveAt(mejorIndice);
+
+            Vector2 puntoPlano = new(suelo.x, suelo.z);
+            if (jugador != null && Vector2.Distance(puntoPlano,
+                new Vector2(jugador.transform.position.x, jugador.transform.position.z)) < 14f)
+                continue;
+
+            bool separado = true;
+            foreach (Vector2 usado in posiciones)
+                if ((usado - puntoPlano).sqrMagnitude < 36f)
+                {
+                    separado = false;
+                    break;
+                }
+            if (!separado)
+                continue;
+
+            Vector3 pies = suelo + Vector3.up * 0.35f;
+            Vector3 cabeza = suelo + Vector3.up * 1.4f;
+            if (Physics.CheckCapsule(pies, cabeza, 0.3f, ~0, QueryTriggerInteraction.Ignore))
+                continue;
+
+            GameObject prefab = prefabsPeatones[Random.Range(0, prefabsPeatones.Length)];
+            if (prefab == null)
+                continue;
+
+            GameObject peaton = Instantiate(prefab, suelo, Quaternion.Euler(0f, Random.Range(0f, 360f), 0f));
+            Bounds bounds = CalcularBounds(peaton);
+            peaton.transform.position += Vector3.up * (suelo.y - bounds.min.y);
+            peaton.name = "Peatón civil";
+            bool esMujer = prefab.name.Contains("f_");
+            peaton.AddComponent<PeatonCivil>().Inicializar(controladorPeaton, esMujer,
+                gritoPeatonMujer, gritoPeatonHombre);
+            posiciones.Add(puntoPlano);
+        }
+    }
+
+    private List<Vector3> MuestrearTodaLaRedDeCarreteras()
+    {
+        var puntos = new List<Vector3>();
+        Collider[] tramos = sueloCarreteras.GetComponentsInChildren<Collider>(true);
+        if (tramos.Length == 0)
+            return puntos;
+
+        Bounds limites = tramos[0].bounds;
+        for (int i = 1; i < tramos.Length; i++)
+            limites.Encapsulate(tramos[i].bounds);
+
+        const float paso = 5f;
+        for (float x = limites.min.x; x <= limites.max.x; x += paso)
+        for (float z = limites.min.z; z <= limites.max.z; z += paso)
+        {
+            Vector3 muestra = new(x + Random.Range(-2.5f, 2.5f), limites.max.y, z + Random.Range(-2.5f, 2.5f));
+            if (!Physics.Raycast(muestra + Vector3.up * 100f, Vector3.down, out RaycastHit hit,
+                250f, ~0, QueryTriggerInteraction.Ignore) ||
+                !hit.collider.transform.IsChildOf(sueloCarreteras) || hit.normal.y < 0.7f)
+                continue;
+
+            Vector3 pies = hit.point + Vector3.up * 0.35f;
+            Vector3 cabeza = hit.point + Vector3.up * 1.4f;
+            if (!Physics.CheckCapsule(pies, cabeza, 0.3f, ~0, QueryTriggerInteraction.Ignore))
+                puntos.Add(hit.point);
+        }
+        return puntos;
+    }
+
+    private List<Vector3> BuscarZonasSegurasPeatones()
+    {
+        List<Vector3> muestras = MuestrearTodaLaRedDeCarreteras();
+        var refugios = new List<Vector3>();
+        Vector3[] sectores = zonasPeatones != null && zonasPeatones.Length > 0
+            ? zonasPeatones : new[] { transform.position };
+
+        // Reserva al menos un refugio cercano para cada sector del mapa.
+        foreach (Vector3 sector in sectores)
+        {
+            int mejor = -1;
+            float mejorPuntuacion = float.NegativeInfinity;
+            for (int i = 0; i < muestras.Count; i++)
+            {
+                float proximidad = Vector3.ProjectOnPlane(muestras[i] - sector, Vector3.up).magnitude;
+                if (proximidad > 70f)
+                    continue;
+                float distanciaAmenaza = 250f;
+                foreach (Enemigo enemigo in enemigos)
+                    if (enemigo.cuerpo != null)
+                        distanciaAmenaza = Mathf.Min(distanciaAmenaza,
+                            Vector3.ProjectOnPlane(muestras[i] - enemigo.cuerpo.transform.position, Vector3.up).magnitude);
+                float puntuacion = distanciaAmenaza * 2f - proximidad;
+                if (puntuacion > mejorPuntuacion)
+                {
+                    mejorPuntuacion = puntuacion;
+                    mejor = i;
+                }
+            }
+
+            if (mejor >= 0)
+            {
+                refugios.Add(muestras[mejor]);
+                muestras.RemoveAt(mejor);
+            }
+        }
+
+        if (refugios.Count == 0)
+            refugios.Add(transform.position);
+        return refugios;
     }
 
     // ---------- ELIMINAR ----------
@@ -569,6 +724,8 @@ public class GestorEnemigos : MonoBehaviour
         enemigos.Remove(e);
         e.cuerpo.SetActive(false);
         Destroy(e.cuerpo);
+        if (enemigos.Count == 0 && pendientesAparicion == 0)
+            PeatonCivil.VolverAZonasDePaseo();
         ActualizarEstadoRonda();
         return true;
     }
@@ -637,6 +794,14 @@ public class GestorEnemigos : MonoBehaviour
             {
                 if (controlado != null && Mathf.Abs(posicionObjetivo.y - t.position.y) <= distanciaContacto)
                 {
+                    if (jugador.EsCiudadanoControlado)
+                    {
+                        jugador.ControlarZombi(null);
+                        PeatonCivil civil = controlado.GetComponent<PeatonCivil>();
+                        if (civil != null)
+                            Destroy(civil.gameObject);
+                        continue;
+                    }
                     Eliminar(controlado);
                     return;
                 }

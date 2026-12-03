@@ -33,6 +33,14 @@ public class CarController : MonoBehaviour
 
     [Header("Audio")]
     [SerializeField] private AudioClip sonidoMotor;
+    [SerializeField] private AudioClip sonidoPinchazo;
+    [SerializeField] private AudioClip sonidoGolpeFuerte;
+
+    [Header("Daños visuales")]
+    [SerializeField, Min(0.5f)] private float velocidadMinimaAbolladura = 3.5f;
+    [SerializeField, Range(0.2f, 1.5f)] private float radioAbolladura = 0.72f;
+    [SerializeField, Range(0.02f, 0.35f)] private float fuerzaAbolladura = 0.16f;
+    [SerializeField, Range(0.05f, 0.7f)] private float deformacionMaxima = 0.42f;
 
     [Header("Center Of Mass")]
     public Transform centerOfMass;
@@ -41,6 +49,7 @@ public class CarController : MonoBehaviour
     public float VelocidadKmh => Vector3.ProjectOnPlane(rb.linearVelocity, Vector3.up).magnitude * 3.6f;
     private BoxCollider chasis;
     private AudioSource audioMotor;
+    private AudioSource audioGolpe;
     private GestorEnemigos gestorEnemigos;
 
     private float acceleration;
@@ -57,6 +66,10 @@ public class CarController : MonoBehaviour
     private float reducirPorBordilloHasta;
     private const float DeceleracionIA = 5f;
     private static readonly float[] GirosIA = { 0f, -0.33f, 0.33f, -0.67f, 0.67f, -1f, 1f };
+    private static readonly HashSet<Collider> zonasImpactoNeumaticos = new();
+    private readonly WheelCollider[] ruedas = new WheelCollider[4];
+    private readonly Transform[] modelosRueda = new Transform[4];
+    private readonly SphereCollider[] zonasNeumatico = new SphereCollider[4];
     private readonly List<Vector3> caminoIA = new();
     private readonly List<Vector3> caminoNuevoIA = new();
     private Coroutine calculoRutaIA;
@@ -64,6 +77,8 @@ public class CarController : MonoBehaviour
     private float consultarRutaDesde;
     private float comprobarProgresoDesde;
     private Vector3 ultimaPosicionIA;
+    private float ultimaDistanciaObjetivoIA;
+    private bool forzarReplanIA;
     private Vector3 destinoPlanificadoIA;
     private Vector3 ultimaPosicionObjetivoIA;
     private Vector3 velocidadObjetivoIA;
@@ -72,11 +87,23 @@ public class CarController : MonoBehaviour
     private float recordarBloqueoHasta;
     private readonly RaycastHit[] obstaculosIA = new RaycastHit[24];
     private readonly Collider[] contactosFrontales = new Collider[24];
+    private readonly List<MallaDeformable> carroceriaDeformable = new();
+    private float siguienteAbolladura;
+    private float siguienteSonidoGolpe;
+
+    private sealed class MallaDeformable
+    {
+        public Mesh malla;
+        public Transform transformacion;
+        public Vector3[] originales;
+        public Vector3[] vertices;
+    }
 
     private void Awake()
     {
         rb = GetComponent<Rigidbody>();
         chasis = GetComponent<BoxCollider>();
+        PrepararCarroceriaDeformable();
         if (ajustarAlSueloAlIniciar)
             AjustarAlSuelo();
 
@@ -111,6 +138,17 @@ public class CarController : MonoBehaviour
             return;
         }
 
+        ruedas[0] = frontLeft;
+        ruedas[1] = frontRight;
+        ruedas[2] = rearLeft;
+        ruedas[3] = rearRight;
+        modelosRueda[0] = frontLeftModel;
+        modelosRueda[1] = frontRightModel;
+        modelosRueda[2] = rearLeftModel;
+        modelosRueda[3] = rearRightModel;
+        for (int i = 0; i < ruedas.Length; i++)
+            CrearZonaImpactoNeumatico(i);
+
         if (sonidoMotor != null)
         {
             audioMotor = gameObject.AddComponent<AudioSource>();
@@ -122,6 +160,19 @@ public class CarController : MonoBehaviour
             audioMotor.minDistance = 9f;
             audioMotor.maxDistance = 30f;
             audioMotor.dopplerLevel = 0f;
+        }
+
+        if (sonidoGolpeFuerte != null)
+        {
+            audioGolpe = gameObject.AddComponent<AudioSource>();
+            audioGolpe.playOnAwake = false;
+            audioGolpe.spatialBlend = 0.35f;
+            audioGolpe.rolloffMode = AudioRolloffMode.Linear;
+            audioGolpe.minDistance = 12f;
+            audioGolpe.maxDistance = 70f;
+            audioGolpe.dopplerLevel = 0f;
+            audioGolpe.priority = 32;
+            audioGolpe.volume = 1f;
         }
     }
 
@@ -150,6 +201,45 @@ public class CarController : MonoBehaviour
         suspension.damper = 4200f;
         rueda.suspensionSpring = suspension;
         return rueda;
+    }
+
+    private void CrearZonaImpactoNeumatico(int indice)
+    {
+        Transform modelo = modelosRueda[indice];
+        if (modelo == null || ruedas[indice] == null)
+            return;
+
+        var zona = new GameObject("Zona impacto neumático");
+        zona.layer = modelo.gameObject.layer;
+        zona.transform.SetParent(modelo, false);
+        SphereCollider collider = zona.AddComponent<SphereCollider>();
+        collider.isTrigger = true;
+        collider.radius = ruedas[indice].radius * 0.92f;
+        zonasNeumatico[indice] = collider;
+        zonasImpactoNeumaticos.Add(collider);
+    }
+
+    internal static bool EsZonaImpactoNeumatico(Collider collider) =>
+        collider != null && zonasImpactoNeumaticos.Contains(collider);
+
+    internal bool DispararNeumatico(Collider collider, Vector3 puntoImpacto)
+    {
+        for (int i = 0; i < zonasNeumatico.Length; i++)
+        {
+            if (zonasNeumatico[i] != collider || !ruedas[i].enabled)
+                continue;
+
+            zonasImpactoNeumaticos.Remove(zonasNeumatico[i]);
+            zonasNeumatico[i].enabled = false;
+            ruedas[i].enabled = false;
+            if (modelosRueda[i] != null)
+                modelosRueda[i].gameObject.SetActive(false);
+            if (sonidoPinchazo != null)
+                AudioSource.PlayClipAtPoint(sonidoPinchazo, puntoImpacto, 1f);
+            return true;
+        }
+
+        return false;
     }
 
     public void CambiarOcupacion(bool tieneConductor, GestorEnemigos enemigos = null)
@@ -184,7 +274,10 @@ public class CarController : MonoBehaviour
         ultimaPosicionIA = transform.position;
         comprobarProgresoDesde = Time.time + 2.5f;
         ultimaPosicionObjetivoIA = objetivo.transform.position;
+        ultimaDistanciaObjetivoIA = Vector3.ProjectOnPlane(
+            objetivo.transform.position - transform.position, Vector3.up).magnitude;
         ultimaMuestraObjetivoIA = Time.time;
+        forzarReplanIA = true;
     }
 
     private void LimpiarRutaIA()
@@ -197,6 +290,7 @@ public class CarController : MonoBehaviour
         puntoRutaIA = 0;
         consultarRutaDesde = 0f;
         recordarBloqueoHasta = 0f;
+        forzarReplanIA = false;
         velocidadObjetivoIA = Vector3.zero;
     }
 
@@ -219,15 +313,20 @@ public class CarController : MonoBehaviour
             velocidadObjetivoIA * Mathf.Clamp((distancia - 6f) / 22f, 0f, 1.3f), 14f);
         if (Time.time >= comprobarProgresoDesde)
         {
-            bool atascada = distancia > 8f &&
-                Vector3.ProjectOnPlane(transform.position - ultimaPosicionIA, Vector3.up).sqrMagnitude < 4f;
+            float avanceFisico = Vector3.ProjectOnPlane(
+                transform.position - ultimaPosicionIA, Vector3.up).magnitude;
+            bool sinAcercamiento = distancia > 8f && distancia >= ultimaDistanciaObjetivoIA - 1f;
+            bool atascada = distancia > 8f && (avanceFisico < 2f || sinAcercamiento);
             if (atascada)
             {
-                bloqueoIA = transform.position + frente * 5f;
+                Vector3 haciaObjetivo = Vector3.ProjectOnPlane(objetivo - transform.position, Vector3.up).normalized;
+                bloqueoIA = transform.position + (haciaObjetivo.sqrMagnitude > 0.01f ? haciaObjetivo : frente) * 5f;
                 recordarBloqueoHasta = Time.time + 7f;
                 consultarRutaDesde = 0f;
+                forzarReplanIA = true;
             }
             ultimaPosicionIA = transform.position;
+            ultimaDistanciaObjetivoIA = distancia;
             comprobarProgresoDesde = Time.time + 2.5f;
         }
 
@@ -235,19 +334,32 @@ public class CarController : MonoBehaviour
         if (Time.time >= consultarRutaDesde && calculoRutaIA == null)
         {
             bool recuerdaBloqueo = Time.time < recordarBloqueoHasta;
-            bool viaDirecta = distancia <= 34f && !recuerdaBloqueo && mapa.TramoLibre(transform.position, objetivo);
+            Vector3 haciaObjetivoDirecto = Vector3.ProjectOnPlane(objetivo - transform.position, Vector3.up).normalized;
+            float alcanceDirecto = Mathf.Min(distancia, 16f);
+            bool viaDirecta = distancia <= 34f && !recuerdaBloqueo &&
+                Vector3.Angle(frente, haciaObjetivoDirecto) <= 38f &&
+                mapa.TramoLibre(transform.position, objetivo) &&
+                DistanciaLibreIA(frente, 0f, 1f, alcanceDirecto, velocidad, out _) >= alcanceDirecto - 1f;
             if (viaDirecta)
             {
+                if (calculoRutaIA != null)
+                {
+                    StopCoroutine(calculoRutaIA);
+                    calculoRutaIA = null;
+                }
                 caminoIA.Clear();
+                caminoNuevoIA.Clear();
                 puntoRutaIA = 0;
+                forzarReplanIA = false;
                 consultarRutaDesde = Time.time + 0.7f;
             }
-            else if (puntoRutaIA >= caminoIA.Count || recuerdaBloqueo ||
+            else if (puntoRutaIA >= caminoIA.Count || forzarReplanIA ||
                 (previsto - destinoPlanificadoIA).sqrMagnitude >= 100f)
             {
                 destinoPlanificadoIA = previsto;
                 calculoRutaIA = StartCoroutine(CalcularRutaIA(mapa, previsto, recuerdaBloqueo ? bloqueoIA : null));
                 consultarRutaDesde = Time.time + 1.4f;
+                forzarReplanIA = false;
             }
             else
                 consultarRutaDesde = Time.time + 0.7f;
@@ -318,7 +430,7 @@ public class CarController : MonoBehaviour
         {
             float libre = DistanciaLibreIA(frente, giro, 1f, anticipacion, velocidad, out Vector3 avance);
             float progreso = Vector3.Dot(avance.normalized, direccionObjetivo);
-            float puntuacion = libre / anticipacion * 16f + progreso * 4f - Mathf.Abs(giro - steering) * 0.65f;
+            float puntuacion = libre / anticipacion * 10f + progreso * 8f - Mathf.Abs(giro - steering) * 0.65f;
             if (puntuacion <= mejorPuntuacion)
                 continue;
 
@@ -585,6 +697,9 @@ public class CarController : MonoBehaviour
     private void ComprobarBordillo(WheelCollider rueda, Vector3 direccion, float alcance,
         ref float altura, ref Vector3 apoyo, ref int ruedas)
     {
+        if (rueda == null || !rueda.enabled)
+            return;
+
         float desnivel = DetectarBordillo(rueda, direccion, alcance);
         if (desnivel <= 0f)
             return;
@@ -596,7 +711,7 @@ public class CarController : MonoBehaviour
 
     private float DetectarBordillo(WheelCollider rueda, Vector3 direccion, float alcance)
     {
-        if (alturaBordillo <= 0f)
+        if (rueda == null || !rueda.enabled || alturaBordillo <= 0f)
             return 0f;
 
         // Usa el contacto real de la rueda cuando existe. Si la rueda queda colgando
@@ -625,8 +740,9 @@ public class CarController : MonoBehaviour
 
         Vector3 encima = frente.point + direccion * 0.14f;
         encima.y = puntoSuelo.y + alturaBordillo + 0.05f;
-        if (!ProyectilEnergia.BuscarImpacto(encima, Vector3.down, alturaBordillo, transform, conductoraIA, out RaycastHit cima) ||
-            cima.collider != frente.collider || cima.normal.y < 0.8f)
+        if (!ProyectilEnergia.BuscarImpacto(encima, Vector3.down, alturaBordillo + 0.1f,
+            transform, conductoraIA, out RaycastHit cima) || cima.normal.y < 0.8f ||
+            (cima.collider.attachedRigidbody != null && !cima.collider.attachedRigidbody.isKinematic))
             return 0f;
 
         float desnivel = cima.point.y - puntoSuelo.y;
@@ -640,12 +756,126 @@ public class CarController : MonoBehaviour
 
         ComprobarAtropelloJugador(collision.collider);
         ComprobarAtropello(collision);
+        ReproducirGolpeFuerte(collision);
+        AbollarPorChoque(collision);
+    }
+
+    private void ReproducirGolpeFuerte(Collision collision)
+    {
+        if (sonidoGolpeFuerte == null || audioGolpe == null || Time.time < siguienteSonidoGolpe ||
+            collision.contactCount == 0 || collision.relativeVelocity.magnitude < 2.5f ||
+            collision.collider is TerrainCollider ||
+            collision.collider.GetComponentInParent<VidaZombi>() != null ||
+            collision.collider.GetComponentInParent<PlayerController>() != null)
+            return;
+
+        ContactPoint contacto = collision.GetContact(0);
+        if (Mathf.Abs(contacto.normal.y) > 0.75f)
+            return;
+
+        siguienteSonidoGolpe = Time.time + 0.45f;
+        float fuerzaImpacto = Mathf.InverseLerp(2.5f, 14f, collision.relativeVelocity.magnitude);
+        audioGolpe.pitch = Random.Range(0.96f, 1.04f);
+        audioGolpe.PlayOneShot(sonidoGolpeFuerte, Mathf.Lerp(0.85f, 1f, fuerzaImpacto));
+    }
+
+    private void PrepararCarroceriaDeformable()
+    {
+        foreach (MeshFilter filtro in GetComponentsInChildren<MeshFilter>(true))
+        {
+            if (filtro.sharedMesh == null || !filtro.sharedMesh.isReadable ||
+                EsPiezaNoDeformable(filtro.transform))
+                continue;
+
+            Mesh copia = Instantiate(filtro.sharedMesh);
+            copia.name = filtro.sharedMesh.name + " (abollable)";
+            filtro.sharedMesh = copia;
+            Vector3[] vertices = copia.vertices;
+            carroceriaDeformable.Add(new MallaDeformable
+            {
+                malla = copia,
+                transformacion = filtro.transform,
+                originales = (Vector3[])vertices.Clone(),
+                vertices = vertices
+            });
+        }
+    }
+
+    private static bool EsPiezaNoDeformable(Transform pieza)
+    {
+        string nombre = pieza.name.ToLowerInvariant();
+        return nombre.Contains("wheel") || nombre.Contains("rueda") || nombre.Contains("window") ||
+            nombre.Contains("light") || nombre.Contains("mirror") || nombre.Contains("seat") ||
+            nombre.Contains("steering") || nombre.Contains("dashboard") || nombre.Contains("engine") ||
+            nombre.Contains("spring") || nombre.Contains("shock") || nombre.Contains("axle") ||
+            nombre.Contains("brake") || nombre.Contains("hub") || nombre.Contains("cardan");
+    }
+
+    private void AbollarPorChoque(Collision collision)
+    {
+        float velocidadUmbral = velocidadMinimaAbolladura > 0f ? velocidadMinimaAbolladura : 0.8f;
+        float radio = radioAbolladura > 0.05f ? radioAbolladura : 1.05f;
+        float fuerza = fuerzaAbolladura > 0.01f ? fuerzaAbolladura : 0.28f;
+        float limite = deformacionMaxima > 0.02f ? deformacionMaxima : 0.5f;
+        if (Time.time < siguienteAbolladura || collision.contactCount == 0 ||
+            collision.relativeVelocity.magnitude < velocidadUmbral ||
+            collision.collider.GetComponentInParent<VidaZombi>() != null ||
+            collision.collider.GetComponentInParent<PlayerController>() != null)
+            return;
+
+        ContactPoint mejorContacto = collision.GetContact(0);
+        float mejorLateralidad = 1f - Mathf.Abs(mejorContacto.normal.y);
+        for (int i = 1; i < collision.contactCount; i++)
+        {
+            ContactPoint candidato = collision.GetContact(i);
+            float lateralidad = 1f - Mathf.Abs(candidato.normal.y);
+            if (lateralidad > mejorLateralidad)
+            {
+                mejorContacto = candidato;
+                mejorLateralidad = lateralidad;
+            }
+        }
+        if (mejorLateralidad < 0.3f)
+            return;
+
+        siguienteAbolladura = Time.time + 0.12f;
+        float intensidad = Mathf.Clamp01((collision.relativeVelocity.magnitude - velocidadUmbral) / 10f);
+        float hundimiento = fuerza * Mathf.Lerp(0.55f, 1f, intensidad);
+        Vector3 direccionMundo = (transform.TransformPoint(chasis.center) - mejorContacto.point).normalized;
+
+        foreach (MallaDeformable datos in carroceriaDeformable)
+        {
+            bool modificada = false;
+            Vector3 direccionLocal = datos.transformacion.InverseTransformDirection(direccionMundo).normalized;
+            for (int i = 0; i < datos.vertices.Length; i++)
+            {
+                Vector3 verticeMundo = datos.transformacion.TransformPoint(datos.vertices[i]);
+                float distancia = Vector3.Distance(verticeMundo, mejorContacto.point);
+                if (distancia >= radio)
+                    continue;
+
+                float caida = 1f - distancia / radio;
+                Vector3 nuevo = datos.vertices[i] + direccionLocal * (hundimiento * caida * caida);
+                Vector3 deformacion = nuevo - datos.originales[i];
+                if (deformacion.magnitude > limite)
+                    nuevo = datos.originales[i] + deformacion.normalized * limite;
+                datos.vertices[i] = nuevo;
+                modificada = true;
+            }
+
+            if (!modificada)
+                continue;
+            datos.malla.vertices = datos.vertices;
+            datos.malla.RecalculateNormals();
+            datos.malla.RecalculateBounds();
+        }
     }
 
     private void OnCollisionStay(Collision collision)
     {
         ComprobarAtropelloJugador(collision.collider);
         ComprobarAtropello(collision);
+        AbollarPorChoque(collision);
     }
 
     private void ComprobarAtropelloJugador(Collider contacto)
@@ -718,12 +948,19 @@ public class CarController : MonoBehaviour
 
     private void UpdateWheel(WheelCollider wheel, Transform model)
     {
-        if (wheel == null || model == null)
+        if (wheel == null || !wheel.enabled || model == null)
             return;
 
         wheel.GetWorldPose(out Vector3 position, out Quaternion rotation);
 
         model.position = position;
         model.rotation = rotation;
+    }
+
+    private void OnDestroy()
+    {
+        foreach (SphereCollider zona in zonasNeumatico)
+            if (zona != null)
+                zonasImpactoNeumaticos.Remove(zona);
     }
 }

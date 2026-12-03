@@ -17974,6 +17974,33 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::GestorEnemigos
   enemigoPrefab: {fileID: 4127960938634840145, guid: 8a1fa252221b89b3f849def41bcc848e, type: 3}
   enemigoAlternativo: {fileID: 6496078053824878311, guid: 071300cc037aa9afebff537111d6e3b6, type: 3}
+  prefabsPeatones:
+  - {fileID: 4675573491783898455, guid: b737903a0cefa1e4aa4c22e91c6ec5dd, type: 3}
+  - {fileID: 8027057966121039039, guid: d34700a5f6d359546bc65c95236d3535, type: 3}
+  - {fileID: 5014500871186048516, guid: cca7ca7fef4016648a7396ddd83e4967, type: 3}
+  - {fileID: 3281755754987455352, guid: 2a706093cdcc8d24f8b31d830f678399, type: 3}
+  - {fileID: 3348641785564449632, guid: b97a930929a95154b85d0742ab015eb9, type: 3}
+  - {fileID: 8921330990437803623, guid: cf2b27186d52fd6438fd5fc2791f3f3d, type: 3}
+  - {fileID: 4629455581231081546, guid: 705225bb2a214a448b1dd2aefedb1af6, type: 3}
+  - {fileID: 6174326141219191701, guid: 80e578b2d7250b542b1c305c12391f3e, type: 3}
+  - {fileID: 2306769892806513762, guid: be6cb4f0791ad3a4a80b41c3177f0aba, type: 3}
+  - {fileID: 4978816779655408403, guid: ce2548dbc81851b488075bf19a61322a, type: 3}
+  - {fileID: 7296818736855454420, guid: 1e702983913400042ac3fcd1173a6d37, type: 3}
+  - {fileID: 5726847344798059793, guid: 7ff7e096ac295fb4b84d7d2a573bd046, type: 3}
+  controladorPeaton: {fileID: 9100000, guid: b8d3b57027e343809437c7423f054ba9, type: 2}
+  gritoPeatonMujer: {fileID: 8300000, guid: 3c7b92fd61e84d9e85f56e6bf33491a2, type: 3}
+  gritoPeatonHombre: {fileID: 8300000, guid: b028bf7683d146bd909bfcd35b3927fa, type: 3}
+  cantidadPeatones: 100
+  zonasPeatones:
+  - {x: 0, y: 0, z: 26}
+  - {x: 55, y: 0, z: -5}
+  - {x: 55, y: 0, z: 99}
+  - {x: -55, y: 0, z: 99}
+  - {x: -315, y: 0, z: 203.5}
+  - {x: -210, y: 0, z: 203.5}
+  - {x: -105, y: 0, z: 203.5}
+  - {x: 35, y: 0, z: 203.5}
+  - {x: 125, y: 0, z: 203.5}
   rondas:
   - cantidad: 20
     centro: {x: 0, y: 0, z: 26}
@@ -49604,8 +49631,8 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 1, y: 1}
   m_AnchorMax: {x: 1, y: 1}
-  m_AnchoredPosition: {x: -24, y: -24}
-  m_SizeDelta: {x: 230, y: 23}
+  m_AnchoredPosition: {x: -155, y: -24}
+  m_SizeDelta: {x: 430, y: 28}
   m_Pivot: {x: 1, y: 1}
 --- !u!114 &1900100056
 MonoBehaviour:

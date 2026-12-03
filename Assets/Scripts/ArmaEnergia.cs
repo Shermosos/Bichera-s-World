@@ -105,14 +105,20 @@ public class ArmaEnergia : MonoBehaviour
             return;
 
         Transform zombi = controlador != null ? controlador.ZombiControlado : null;
-        CambiarVisibilidadRifle(zombi != null);
+        bool ciudadanoControlado = controlador != null && controlador.EsCiudadanoControlado;
+        CambiarVisibilidadRifle(zombi != null && !ciudadanoControlado);
         Mouse raton = Mouse.current;
 
         int segundos = controlador != null ? controlador.SegundosControlRestantes : 0;
-        if (segundos != segundosControlMostrados)
+        if (temporizadorControl != null)
         {
             segundosControlMostrados = segundos;
-            if (temporizadorControl != null)
+            if (ciudadanoControlado)
+            {
+                temporizadorControl.enabled = true;
+                temporizadorControl.text = "Control del ciudadano: indefinido · R para salir";
+            }
+            else
             {
                 temporizadorControl.enabled = segundos > 0;
                 if (segundos > 0)
@@ -126,7 +132,7 @@ public class ArmaEnergia : MonoBehaviour
             : null;
         MostrarAvisoCaja(cajaCercana != null);
 
-        if (zombi != null)
+        if (zombi != null && !ciudadanoControlado)
         {
             if (tiempoRecargaRestante > 0f)
                 ActualizarRecarga();
@@ -265,6 +271,20 @@ public class ArmaEnergia : MonoBehaviour
             contadorBalas.enabled = visible;
     }
 
+    internal void MostrarTemporizadorControl(bool visible)
+    {
+        if (temporizadorControl == null)
+            return;
+
+        segundosControlMostrados = controlador != null ? controlador.SegundosControlRestantes : 0;
+        bool ciudadano = controlador != null && controlador.EsCiudadanoControlado;
+        temporizadorControl.enabled = visible && (ciudadano || segundosControlMostrados > 0);
+        if (ciudadano)
+            temporizadorControl.text = "Control del ciudadano: indefinido · R para salir";
+        else if (temporizadorControl.enabled)
+            temporizadorControl.text = $"Control del zombi: {segundosControlMostrados} s";
+    }
+
     void Disparar(bool control, Transform zombi = null)
     {
         Color color = zombi != null ? Color.black : control ? colorControl : colorEnergia;
@@ -278,7 +298,7 @@ public class ArmaEnergia : MonoBehaviour
 
             Vector3 objetivo = cam.transform.position + dir * alcance;
             if (ProyectilEnergia.BuscarImpacto(cam.transform.position, dir, alcance,
-                jugador, zombi, out RaycastHit impacto))
+                jugador, zombi, out RaycastHit impacto, true))
                 objetivo = impacto.point;
             dir = (objetivo - origen).normalized;
         }
@@ -370,7 +390,8 @@ public class ProyectilEnergia : MonoBehaviour
         if (paso <= 0f)
             return;
 
-        if (BuscarImpacto(transform.position, dir, paso + 0.1f, ignorar, zombiEmisor, out RaycastHit impacto))
+        if (BuscarImpacto(transform.position, dir, paso + 0.1f, ignorar, zombiEmisor,
+            out RaycastHit impacto, true, true))
         {
             Impacto(impacto);
             return;
@@ -383,14 +404,16 @@ public class ProyectilEnergia : MonoBehaviour
     }
 
     internal static bool BuscarImpacto(Vector3 origen, Vector3 direccion, float distancia,
-        Transform jugador, Transform zombi, out RaycastHit impacto)
+        Transform jugador, Transform zombi, out RaycastHit impacto, bool incluirNeumaticos = false,
+        bool incluirPeatones = false)
     {
         RaycastHit[] resultados = impactos;
         int cantidad = Physics.RaycastNonAlloc(origen, direccion, resultados, distancia,
-            ~0, QueryTriggerInteraction.Ignore);
+            ~0, incluirNeumaticos ? QueryTriggerInteraction.Collide : QueryTriggerInteraction.Ignore);
         if (cantidad == resultados.Length)
         {
-            resultados = Physics.RaycastAll(origen, direccion, distancia, ~0, QueryTriggerInteraction.Ignore);
+            resultados = Physics.RaycastAll(origen, direccion, distancia, ~0,
+                incluirNeumaticos ? QueryTriggerInteraction.Collide : QueryTriggerInteraction.Ignore);
             cantidad = resultados.Length;
         }
 
@@ -403,6 +426,10 @@ public class ProyectilEnergia : MonoBehaviour
                 continue;
 
             Transform objeto = candidato.collider.transform;
+            if (candidato.collider.isTrigger &&
+                (!incluirNeumaticos || !CarController.EsZonaImpactoNeumatico(candidato.collider)) &&
+                (!incluirPeatones || candidato.collider.GetComponentInParent<PeatonCivil>() == null))
+                continue;
             if ((jugador != null && objeto.IsChildOf(jugador)) || (zombi != null && objeto.IsChildOf(zombi)))
                 continue;
 
@@ -414,6 +441,14 @@ public class ProyectilEnergia : MonoBehaviour
 
     void Impacto(RaycastHit hit)
     {
+        CarController camioneta = hit.collider.GetComponentInParent<CarController>();
+        if (camioneta != null && camioneta.DispararNeumatico(hit.collider, hit.point))
+        {
+            CrearChispas(hit.point);
+            Finalizar();
+            return;
+        }
+
         hit.collider.GetComponentInParent<AlarmaVehiculo>()?.Activar();
 
         if (rondaPosesion >= 0)
@@ -438,6 +473,13 @@ public class ProyectilEnergia : MonoBehaviour
         if (jugador == null || jugador.DentroVehiculo || jugador.ZombiControlado != null)
             return;
 
+        PeatonCivil ciudadano = golpeado.GetComponentInParent<PeatonCivil>();
+        if (ciudadano != null)
+        {
+            jugador.ControlarCiudadano(ciudadano);
+            return;
+        }
+
         foreach (GestorEnemigos gestor in jugador.GetComponents<GestorEnemigos>())
         {
             if (gestor.RondaActual != rondaPosesion)
@@ -454,6 +496,12 @@ public class ProyectilEnergia : MonoBehaviour
 
     void DañarEnemigo(Transform golpeado)
     {
+        PeatonCivil civil = golpeado.GetComponentInParent<PeatonCivil>();
+        if (civil != null)
+        {
+            civil.RecibirDisparo();
+            return;
+        }
         VidaZombi vida = golpeado.GetComponentInParent<VidaZombi>();
         if (vida == null)
         {
