@@ -66,6 +66,7 @@ public class PlayerController : MonoBehaviour
     private static readonly int Reposo = Animator.StringToHash("Base Layer.Idle");
     private static readonly int Caminar = Animator.StringToHash("Base Layer.Walking Left Turn");
     private static readonly int Correr = Animator.StringToHash("Base Layer.Fast Run");
+    internal bool Corriendo => estadoAnimacion == Correr;
 
     private CapsuleCollider capsula;
     private float alturaOriginal;

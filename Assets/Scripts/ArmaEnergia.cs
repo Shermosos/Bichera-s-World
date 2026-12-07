@@ -3,8 +3,6 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.Serialization;
 
-// Ponlo en el objeto "Armaç" (el vacío que contiene el Assault Rifle).
-// Se engancha solo a la cámara y dispara con el clic izquierdo.
 [DefaultExecutionOrder(10)]
 public class ArmaEnergia : MonoBehaviour
 {
@@ -16,6 +14,8 @@ public class ArmaEnergia : MonoBehaviour
     public Vector3 posicion = new Vector3(0.3f, -0.4f, 0.8f);
     public Vector3 rotacion = Vector3.zero;   // Prueba Y = 90 o -90 si apunta de lado
     public float escala = 1f;
+
+    [SerializeField] private AgarreRifle agarre;
 
     [Header("Disparo")]
     public float cadencia = 0.15f;            // Segundos entre disparos
@@ -51,6 +51,8 @@ public class ArmaEnergia : MonoBehaviour
     private int reserva;
     private int segundosControlMostrados;
     private float tiempoRecargaRestante;
+    private Vector3 desplazamientoRecarga;
+    private Quaternion giroRecarga = Quaternion.identity;
     static Material matEnergia;
 
     internal static Material MaterialEnergia
@@ -69,6 +71,7 @@ public class ArmaEnergia : MonoBehaviour
         controlador = jugador.GetComponent<PlayerController>();
         gestorRondas = jugador.GetComponent<GestorEnemigos>();
         renderizadoresArma = GetComponentsInChildren<Renderer>(true);
+        agarre?.Inicializar(jugador.GetComponent<Animator>());
 
         if ((sonidoRecarga != null || sonidoDisparo != null) && !TryGetComponent(out audioArma))
         {
@@ -90,9 +93,8 @@ public class ArmaEnergia : MonoBehaviour
         foreach (Collider c in GetComponentsInChildren<Collider>()) c.enabled = false;
 
         transform.SetParent(cam.transform, false);
-        transform.localPosition = posicion;
-        transform.localRotation = Quaternion.Euler(rotacion);
         transform.localScale = Vector3.one * escala;
+        transform.SetLocalPositionAndRotation(posicion, Quaternion.Euler(rotacion));
 
         balas = CapacidadCargador;
         reserva = CapacidadReserva;
@@ -150,20 +152,23 @@ public class ArmaEnergia : MonoBehaviour
         {
             cajaCercana.Abrir();
             ReponerMunicion();
+            ActualizarPoseRifle();
             MostrarAvisoCaja(false);
             return;
         }
+
+        bool recargando = tiempoRecargaRestante > 0f;
+        if (recargando)
+            ActualizarRecarga();
+        ActualizarPoseRifle();
 
         bool disparoPosesion = raton != null && raton.rightButton.wasPressedThisFrame &&
             gestorRondas != null && gestorRondas.IntentarGastarBalaPosesion();
         if (disparoPosesion)
             Disparar(control: true);
 
-        if (tiempoRecargaRestante > 0f)
-        {
-            ActualizarRecarga();
+        if (recargando)
             return;
-        }
 
         if (balas < CapacidadCargador && reserva > 0 && teclado?.uKey.wasPressedThisFrame == true)
         {
@@ -245,15 +250,30 @@ public class ArmaEnergia : MonoBehaviour
         }
 
         float movimiento = Mathf.Sin(Mathf.PI * tiempoRecargaRestante / duracionRecarga);
-        transform.localPosition = posicion + new Vector3(0.025f, -0.09f, -0.06f) * movimiento;
-        transform.localRotation = Quaternion.Euler(rotacion) *
-            Quaternion.Euler(new Vector3(18f, -10f, 12f) * movimiento);
+        desplazamientoRecarga = new Vector3(0.025f, -0.09f, -0.06f) * movimiento;
+        giroRecarga = Quaternion.Euler(new Vector3(18f, -10f, 12f) * movimiento);
     }
 
     private void RestaurarPosicionTrasRecarga()
     {
-        transform.localPosition = posicion;
-        transform.localRotation = Quaternion.Euler(rotacion);
+        desplazamientoRecarga = Vector3.zero;
+        giroRecarga = Quaternion.identity;
+    }
+
+    private void ActualizarPoseRifle()
+    {
+        if (rifleOculto)
+            return;
+
+        Quaternion giro = Quaternion.Euler(rotacion) * giroRecarga;
+        if (controlador != null && controlador.ZombiControlado == null && !controlador.DentroVehiculo &&
+            agarre != null && agarre.Disponible)
+        {
+            agarre.Colocar(transform, cam.transform, desplazamientoRecarga, giro, controlador.Corriendo);
+            return;
+        }
+
+        transform.SetLocalPositionAndRotation(posicion + desplazamientoRecarga, giro);
     }
 
     private void ActualizarContador()
