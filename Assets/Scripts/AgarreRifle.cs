@@ -13,19 +13,43 @@ internal sealed class AgarreRifle
     private Brazo derecho;
     private Brazo izquierdo;
     private float transicionCarrera;
+    private bool adaptado;
 
     internal bool Disponible => derecho != null && izquierdo != null;
+    internal float EscalaAvatar => adaptado ? derecho.EscalaAdaptada : 1f;
 
-    internal void Inicializar(Animator animador)
+    internal AgarreRifle ParaAvatar(Animator animador)
+    {
+        if (!Disponible)
+            return null;
+
+        AgarreRifle nuevo = new AgarreRifle
+        {
+            munecaDerecha = munecaDerecha,
+            munecaIzquierda = munecaIzquierda,
+            adaptado = true
+        };
+        nuevo.Inicializar(animador, this);
+        return nuevo.Disponible ? nuevo : null;
+    }
+
+    internal void Soltar()
+    {
+        derecho?.PosarDedos(0f);
+        izquierdo?.PosarDedos(0f);
+        transicionCarrera = 0f;
+    }
+
+    internal void Inicializar(Animator animador, AgarreRifle referencia = null)
     {
         if (munecaDerecha == null || munecaIzquierda == null || animador == null ||
             animador.avatar == null || !animador.avatar.isValid || !animador.isHuman)
             return;
 
         derecho = Brazo.Crear(animador, HumanBodyBones.RightUpperArm, HumanBodyBones.RightLowerArm,
-            HumanBodyBones.RightHand, HumanBodyBones.RightThumbProximal);
+            HumanBodyBones.RightHand, HumanBodyBones.RightThumbProximal, referencia?.derecho);
         izquierdo = Brazo.Crear(animador, HumanBodyBones.LeftUpperArm, HumanBodyBones.LeftLowerArm,
-            HumanBodyBones.LeftHand, HumanBodyBones.LeftThumbProximal);
+            HumanBodyBones.LeftHand, HumanBodyBones.LeftThumbProximal, referencia?.izquierdo);
     }
 
     internal void Colocar(Transform rifle, Transform camara, Vector3 desplazamiento, Quaternion giro, bool corriendo)
@@ -37,7 +61,10 @@ internal sealed class AgarreRifle
         Vector3 hombros = (derecho.Hombro.position + izquierdo.Hombro.position) * 0.5f;
         Vector3 postura = Vector3.Lerp(new Vector3(0.17f, 0.15f, 0.40f),
             new Vector3(0.24f, 0.08f, 0.36f), carrera);
-        Vector3 posicionDerecha = derecho.AjustarAlcance(hombros + camara.TransformVector(postura + desplazamiento));
+        Vector3 offset = adaptado
+            ? camara.rotation * (postura + desplazamiento) * EscalaAvatar
+            : camara.TransformVector(postura + desplazamiento);
+        Vector3 posicionDerecha = derecho.AjustarAlcance(hombros + offset);
 
         rifle.rotation = camara.rotation * giro * Quaternion.Euler(9f * carrera, 0f, 0f);
         rifle.position += posicionDerecha - munecaDerecha.position;
@@ -52,10 +79,10 @@ internal sealed class AgarreRifle
             Vector3 contacto = munecaIzquierda.position + salida;
             Vector3 ajuste = (izquierdo.AjustarAlcance(contacto) - contacto) * apoyo;
             rifle.position += ajuste;
-            izquierdo.Colocar(contacto + ajuste, munecaIzquierda.rotation, codoIzquierdo, apoyo);
+            izquierdo.Colocar(contacto + ajuste, munecaIzquierda.rotation * izquierdo.GiroAvatar, codoIzquierdo, apoyo);
         }
 
-        derecho.Colocar(munecaDerecha.position, munecaDerecha.rotation, codoDerecho);
+        derecho.Colocar(munecaDerecha.position, munecaDerecha.rotation * derecho.GiroAvatar, codoDerecho);
         derecho.PosarDedos(1f);
         izquierdo.PosarDedos(apoyo);
         if (apoyo == 0f)
@@ -79,7 +106,13 @@ internal sealed class AgarreRifle
         private readonly Quaternion[] dedosAnimados = new Quaternion[15];
         private readonly Quaternion[] dedosEnAgarre = new Quaternion[15];
         private readonly Quaternion[] ultimoAgarre = new Quaternion[15];
+        private readonly Vector3[] ejesFlexion = new Vector3[15];
+        private Quaternion orientacionPalma = Quaternion.identity;
+        private float largoPalma;
+        private float proporcionPalma = 1f;
         private bool dedosPosados;
+        internal Quaternion GiroAvatar { get; private set; } = Quaternion.identity;
+        internal float EscalaAdaptada => mano.lossyScale.x * proporcionPalma;
 
         private Brazo(Transform hombro, Transform codo, Transform mano)
         {
@@ -92,7 +125,7 @@ internal sealed class AgarreRifle
         }
 
         internal static Brazo Crear(Animator animador, HumanBodyBones huesoHombro,
-            HumanBodyBones huesoCodo, HumanBodyBones huesoMano, HumanBodyBones pulgar)
+            HumanBodyBones huesoCodo, HumanBodyBones huesoMano, HumanBodyBones pulgar, Brazo referencia)
         {
             Transform hombro = animador.GetBoneTransform(huesoHombro);
             Transform codo = animador.GetBoneTransform(huesoCodo);
@@ -103,7 +136,29 @@ internal sealed class AgarreRifle
             Brazo brazo = new Brazo(hombro, codo, mano);
             bool esDerecha = pulgar == HumanBodyBones.RightThumbProximal;
             Vector3 flexion = esDerecha ? new Vector3(-22f, -58f, -40f) : new Vector3(-15f, -33f, -24f);
+            Transform indice = animador.GetBoneTransform(pulgar + 3);
+            Transform medio = animador.GetBoneTransform(pulgar + 6);
+            Transform menique = animador.GetBoneTransform(pulgar + 12);
+            if (indice != null && medio != null && menique != null)
+            {
+                Vector3 largo = mano.InverseTransformPoint(medio.position);
+                Vector3 ancho = mano.InverseTransformVector(indice.position - menique.position);
+                if (largo.sqrMagnitude > 0.000001f && Vector3.Cross(largo.normalized, ancho).sqrMagnitude > 0.000001f)
+                {
+                    // La dirección de la palma y de los nudillos es común a ambos esqueletos.
+                    brazo.orientacionPalma = Quaternion.LookRotation(largo, ancho);
+                    brazo.largoPalma = largo.magnitude;
+                }
+            }
 
+            if (referencia != null && referencia.largoPalma > 0f && brazo.largoPalma > 0f)
+            {
+                brazo.GiroAvatar = referencia.orientacionPalma * Quaternion.Inverse(brazo.orientacionPalma);
+                brazo.proporcionPalma = brazo.largoPalma / referencia.largoPalma;
+            }
+
+            Quaternion aPalmaAvatar = Quaternion.Inverse(brazo.GiroAvatar);
+            SkeletonBone[] esqueleto = referencia != null ? animador.avatar.humanDescription.skeleton : null;
             for (int i = 0; i < brazo.dedos.Length; i++)
             {
                 Transform falange = animador.GetBoneTransform(pulgar + i);
@@ -118,11 +173,26 @@ internal sealed class AgarreRifle
 
                 brazo.dedos[i] = falange;
                 brazo.dedosAnimados[i] = falange.localRotation;
-                Quaternion giroDedo = falange.localRotation * Quaternion.AngleAxis(angulo, Vector3.forward);
+                brazo.ejesFlexion[i] = mano.InverseTransformDirection(falange.forward);
+                Vector3 eje = referencia != null && referencia.dedos[i] != null
+                    ? falange.InverseTransformDirection(mano.TransformDirection(aPalmaAvatar * referencia.ejesFlexion[i]))
+                    : Vector3.forward;
+                Quaternion neutra = falange.localRotation;
+                if (esqueleto != null)
+                {
+                    int hueso = Array.FindIndex(esqueleto, entrada => entrada.name == falange.name);
+                    if (hueso >= 0)
+                        neutra = esqueleto[hueso].rotation;
+                }
+
+                Quaternion giroDedo = neutra * Quaternion.AngleAxis(angulo, eje);
                 if (!esDerecha && i == 0)
                 {
                     // Eleva la base del pulgar hacia el guardamanos en la pose de apoyo.
-                    giroDedo = Quaternion.AngleAxis(-6f, new Vector3(-0.766f, 0f, 0.643f)) * giroDedo;
+                    Vector3 ejePulgar = new Vector3(-0.766f, 0f, 0.643f);
+                    if (referencia != null)
+                        ejePulgar = falange.parent.InverseTransformDirection(mano.TransformDirection(aPalmaAvatar * ejePulgar));
+                    giroDedo = Quaternion.AngleAxis(-6f, ejePulgar) * giroDedo;
                 }
 
                 brazo.dedosEnAgarre[i] = giroDedo;

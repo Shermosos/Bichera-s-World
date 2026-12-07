@@ -252,7 +252,7 @@ public class GestorEnemigos : MonoBehaviour
         pendientesAparicion = rondas[rondaActual].cantidad;
         esperandoZona = true;
         siguienteIntento = Time.time;
-        ActualizarBalasPosesion(1);
+        ReponerBalaPosesion();
         MostrarCirculo(rondas[rondaActual].centro);
     }
 
@@ -326,6 +326,11 @@ public class GestorEnemigos : MonoBehaviour
 
         ActualizarBalasPosesion(balasPosesion - 1);
         return true;
+    }
+
+    internal void ReponerBalaPosesion()
+    {
+        ActualizarBalasPosesion(1);
     }
 
     void ActualizarBalasPosesion(int cantidad)

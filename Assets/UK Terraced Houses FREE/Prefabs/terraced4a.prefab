@@ -10,6 +10,7 @@ GameObject:
   - 4: {fileID: 435964}
   - 33: {fileID: 3387974}
   - 23: {fileID: 2340216}
+  - 64: {fileID: 6400000}
   m_Layer: 0
   m_Name: terraced4a
   m_TagString: Untagged
@@ -73,3 +74,17 @@ Prefab:
   m_ParentPrefab: {fileID: 0}
   m_RootGameObject: {fileID: 101136}
   m_IsPrefabParent: 1
+--- !u!64 &6400000
+MeshCollider:
+  m_ObjectHideFlags: 1
+  m_PrefabParentObject: {fileID: 0}
+  m_PrefabInternal: {fileID: 100100000}
+  m_GameObject: {fileID: 101136}
+  m_Material: {fileID: 0}
+  m_IsTrigger: 0
+  m_Enabled: 1
+  serializedVersion: 2
+  m_Convex: 0
+  m_InflateMesh: 0
+  m_SkinWidth: 0.01
+  m_Mesh: {fileID: 4300000, guid: 86a37c9df829a9d4aa913bbd59657215, type: 3}

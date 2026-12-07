@@ -61,7 +61,11 @@ public class PrimeraPersona : MonoBehaviour
         ActualizarObjetivoCamara();
         if (zombiCamara != null)
         {
-            Vector3 ojos = zombiCamara.position + Vector3.up * alturaOjosZombi + zombiCamara.forward * 0.38f;
+            bool ciudadano = jugador.EsCiudadanoControlado;
+            float escala = ciudadano ? zombiCamara.lossyScale.y : 1f;
+            float avance = ciudadano ? 0.28f : 0.38f;
+            Vector3 ojos = zombiCamara.position + Vector3.up * (alturaOjosZombi * escala) +
+                zombiCamara.forward * (avance * escala);
             camara.SetPositionAndRotation(ojos, Quaternion.Euler(rotacionXZombi, zombiCamara.eulerAngles.y, 0f));
             return;
         }
@@ -106,5 +110,7 @@ public class PrimeraPersona : MonoBehaviour
         }
 
         alturaOjosZombi = altura - zombiCamara.position.y;
+        if (jugador.EsCiudadanoControlado)
+            alturaOjosZombi /= zombiCamara.lossyScale.y;
     }
 }

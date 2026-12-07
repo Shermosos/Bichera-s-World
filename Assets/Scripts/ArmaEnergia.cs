@@ -16,6 +16,8 @@ public class ArmaEnergia : MonoBehaviour
     public float escala = 1f;
 
     [SerializeField] private AgarreRifle agarre;
+    private Animator avatarAgarreCiudadano;
+    private AgarreRifle agarreCiudadano;
 
     [Header("Disparo")]
     public float cadencia = 0.15f;            // Segundos entre disparos
@@ -104,10 +106,14 @@ public class ArmaEnergia : MonoBehaviour
     void LateUpdate()
     {
         if (controlador != null && controlador.Muerto)
+        {
+            ActualizarAvatarAgarre(null);
             return;
+        }
 
         Transform zombi = controlador != null ? controlador.ZombiControlado : null;
         bool ciudadanoControlado = controlador != null && controlador.EsCiudadanoControlado;
+        ActualizarAvatarAgarre(controlador != null ? controlador.AnimadorCiudadano : null);
         CambiarVisibilidadRifle(zombi != null && !ciudadanoControlado);
         Mouse raton = Mouse.current;
 
@@ -204,6 +210,7 @@ public class ArmaEnergia : MonoBehaviour
         balas = CapacidadCargador;
         reserva = CapacidadReserva;
         tiempoRecargaRestante = 0f;
+        gestorRondas?.ReponerBalaPosesion();
         controlador?.RestaurarVidaCompleta();
         RestaurarPosicionTrasRecarga();
         ActualizarContador();
@@ -217,7 +224,20 @@ public class ArmaEnergia : MonoBehaviour
 
     private void OnDisable()
     {
+        ActualizarAvatarAgarre(null);
         MostrarAvisoCaja(false);
+    }
+
+    private void ActualizarAvatarAgarre(Animator avatar)
+    {
+        if (ReferenceEquals(avatar, avatarAgarreCiudadano))
+            return;
+
+        agarreCiudadano?.Soltar();
+        avatarAgarreCiudadano = avatar;
+        agarreCiudadano = avatar != null ? agarre?.ParaAvatar(avatar) : null;
+        if (avatar != null)
+            agarre?.Soltar();
     }
 
     private void ReproducirSonido(AudioClip sonido)
@@ -266,13 +286,17 @@ public class ArmaEnergia : MonoBehaviour
             return;
 
         Quaternion giro = Quaternion.Euler(rotacion) * giroRecarga;
-        if (controlador != null && controlador.ZombiControlado == null && !controlador.DentroVehiculo &&
-            agarre != null && agarre.Disponible)
+        AgarreRifle agarreActual = controlador != null && controlador.EsCiudadanoControlado ? agarreCiudadano : agarre;
+        if (controlador != null && !controlador.DentroVehiculo && agarreActual != null && agarreActual.Disponible)
         {
-            agarre.Colocar(transform, cam.transform, desplazamientoRecarga, giro, controlador.Corriendo);
+            float escalaLocal = controlador.EsCiudadanoControlado
+                ? escala * agarreActual.EscalaAvatar / cam.transform.lossyScale.x : escala;
+            transform.localScale = Vector3.one * escalaLocal;
+            agarreActual.Colocar(transform, cam.transform, desplazamientoRecarga, giro, controlador.Corriendo);
             return;
         }
 
+        transform.localScale = Vector3.one * escala;
         transform.SetLocalPositionAndRotation(posicion + desplazamientoRecarga, giro);
     }
 

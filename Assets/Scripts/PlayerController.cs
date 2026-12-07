@@ -21,6 +21,8 @@ public class PlayerController : MonoBehaviour
     public int SegundosControlRestantes => Mathf.CeilToInt(tiempoControlRestante);
     private float tiempoControlRestante;
     private Animator animadorZombiControlado;
+    internal Animator AnimadorCiudadano => EsCiudadanoControlado ? animadorZombiControlado : null;
+    private bool ciudadanoCorriendo;
     private bool movimientoRaizZombi;
     public bool DentroVehiculo { get; private set; }
     private readonly List<SkinnedMeshRenderer> mallasOcultasDuranteControl = new();
@@ -66,7 +68,7 @@ public class PlayerController : MonoBehaviour
     private static readonly int Reposo = Animator.StringToHash("Base Layer.Idle");
     private static readonly int Caminar = Animator.StringToHash("Base Layer.Walking Left Turn");
     private static readonly int Correr = Animator.StringToHash("Base Layer.Fast Run");
-    internal bool Corriendo => estadoAnimacion == Correr;
+    internal bool Corriendo => EsCiudadanoControlado ? ciudadanoCorriendo : estadoAnimacion == Correr;
 
     private CapsuleCollider capsula;
     private float alturaOriginal;
@@ -119,6 +121,7 @@ public class PlayerController : MonoBehaviour
         Keyboard teclado = Keyboard.current;
         if (teclado == null)
         {
+            ciudadanoCorriendo = false;
             ActualizarAnimacion(Reposo);
             return;
         }
@@ -238,6 +241,7 @@ public class PlayerController : MonoBehaviour
 
         ZombiControlado = objetivo;
         EsCiudadanoControlado = objetivo != null && esCiudadano;
+        ciudadanoCorriendo = false;
         animadorZombiControlado = objetivo != null ? objetivo.GetComponentInChildren<Animator>() : null;
         if (animadorZombiControlado != null)
         {
@@ -572,14 +576,15 @@ public class PlayerController : MonoBehaviour
         bool corriendo = Keyboard.current != null &&
             (Keyboard.current.leftShiftKey.isPressed || Keyboard.current.rightShiftKey.isPressed);
         bool agachado = Keyboard.current != null && Keyboard.current.leftCtrlKey.isPressed;
-        ciudadano?.ActualizarMovimientoControlado(movimiento.sqrMagnitude > 0f, corriendo, agachado);
-        if (movimiento.sqrMagnitude == 0f)
+        bool moviendose = movimiento.sqrMagnitude > 0f;
+        ciudadanoCorriendo = EsCiudadanoControlado && moviendose && corriendo;
+        ciudadano?.ActualizarMovimientoControlado(moviendose, ciudadanoCorriendo, agachado);
+        if (!moviendose)
             return;
 
         Vector3 direccion = ZombiControlado.TransformDirection(movimiento);
-        bool correrControl = EsCiudadanoControlado && corriendo;
         float velocidadControl = EsCiudadanoControlado
-            ? (correrControl ? velocidadAcelerada : velocidad)
+            ? (ciudadanoCorriendo ? velocidadAcelerada : velocidad)
             : velocidadZombiControlado;
         ZombiControlado.position += direccion * (velocidadControl * Time.deltaTime);
     }
