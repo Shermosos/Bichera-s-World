@@ -6,6 +6,29 @@ using UnityEngine.Serialization;
 [DefaultExecutionOrder(10)]
 public class ArmaEnergia : MonoBehaviour
 {
+    [System.Serializable]
+    public class AjustesPrecision
+    {
+        [Tooltip("Ángulos en grados. Valores iniciales equilibrados para un rifle de asalto.")]
+        public float dispersionQuieto = 0.15f;
+        public float dispersionAndando = 0.8f;
+        public float dispersionCorriendo = 1.8f;
+        public float dispersionEnAire = 3.5f;
+        [Range(0.1f, 1f)] public float multiplicadorAgachado = 0.65f;
+        public float dispersionPorDisparo = 0.28f;
+        public float dispersionMaxima = 4f;
+        public float recuperacionPorSegundo = 3.5f;
+        [Tooltip("Multiplica solo el desvío horizontal aleatorio para que las balas se abran más a los lados.")]
+        [Min(1f)] public float multiplicadorLateral = 2.2f;
+        [Tooltip("Desplazamiento horizontal/vertical en grados por bala. Al terminar la lista, se repite el último valor.")]
+        public Vector2[] patronRetroceso =
+        {
+            new Vector2(0f, 0.15f), new Vector2(0.08f, 0.2f), new Vector2(0.14f, 0.23f),
+            new Vector2(0.22f, 0.25f), new Vector2(0.3f, 0.27f), new Vector2(0.38f, 0.28f),
+            new Vector2(0.45f, 0.3f), new Vector2(0.52f, 0.31f), new Vector2(0.6f, 0.32f)
+        };
+    }
+
     [Header("Referencias")]
     public Camera cam;
     public Transform puntoDisparo;            // Opcional: punta del cañón
@@ -26,6 +49,14 @@ public class ArmaEnergia : MonoBehaviour
     public Color colorEnergia = new Color(0.15f, 1f, 0.25f, 1f);
     [SerializeField] private Color colorControl = Color.yellow;
     public GameObject proyectilPrefab;        // Opcional: si lo dejas vacío se crea uno de energía
+
+    [Header("Precisión y retroceso")]
+    [SerializeField] private AjustesPrecision precision = new AjustesPrecision();
+        [SerializeField, Tooltip("Arrastra las cuatro piezas de la mira (arriba, derecha, abajo, izquierda).")]
+        private RectTransform[] piezasMira;
+    [SerializeField, Min(0f)] private float aperturaMiraMaxima = 28f;
+    [SerializeField, Tooltip("Inclina visualmente el arma hacia arriba con el retroceso.")] private bool mostrarRetrocesoEnArma = true;
+    [SerializeField, Min(0f)] private float retrocesoVisual = 0.8f;
 
     [Header("Munición")]
     private const int CapacidadCargador = 30;
@@ -53,8 +84,18 @@ public class ArmaEnergia : MonoBehaviour
     private int reserva;
     private int segundosControlMostrados;
     private float tiempoRecargaRestante;
+<<<<<<< Updated upstream
     private Vector3 desplazamientoRecarga;
     private Quaternion giroRecarga = Quaternion.identity;
+=======
+    private float dispersionRafaga;
+    private int disparosRafaga;
+    private float ultimaHoraDisparo = -100f;
+    private float dispersionActual;
+    private Rigidbody cuerpoJugador;
+    private Vector3 posicionAnteriorJugador;
+    private Vector2[] posicionesMiraIniciales;
+>>>>>>> Stashed changes
     static Material matEnergia;
 
     internal static Material MaterialEnergia
@@ -71,6 +112,7 @@ public class ArmaEnergia : MonoBehaviour
     {
         jugador = transform.root;             // El jugador (Capsule) antes de mover el arma
         controlador = jugador.GetComponent<PlayerController>();
+        cuerpoJugador = jugador.GetComponent<Rigidbody>();
         gestorRondas = jugador.GetComponent<GestorEnemigos>();
         renderizadoresArma = GetComponentsInChildren<Renderer>(true);
         agarre?.Inicializar(jugador.GetComponent<Animator>());
@@ -100,6 +142,14 @@ public class ArmaEnergia : MonoBehaviour
 
         balas = CapacidadCargador;
         reserva = CapacidadReserva;
+        posicionAnteriorJugador = jugador.position;
+        if (piezasMira != null)
+        {
+            posicionesMiraIniciales = new Vector2[piezasMira.Length];
+            for (int i = 0; i < piezasMira.Length; i++)
+                if (piezasMira[i] != null)
+                    posicionesMiraIniciales[i] = piezasMira[i].anchoredPosition;
+        }
         ActualizarContador();
     }
 
@@ -110,6 +160,8 @@ public class ArmaEnergia : MonoBehaviour
             ActualizarAvatarAgarre(null);
             return;
         }
+
+        ActualizarPrecisionYRetroceso();
 
         Transform zombi = controlador != null ? controlador.ZombiControlado : null;
         bool ciudadanoControlado = controlador != null && controlador.EsCiudadanoControlado;
@@ -336,6 +388,15 @@ public class ArmaEnergia : MonoBehaviour
         Vector3 dir = cam.transform.forward;
         if (!control)
         {
+            // Cada bala obtiene un pequeño desvío aleatorio dentro del cono calculado.
+            if (Time.time - ultimaHoraDisparo > Mathf.Max(cadencia * 2.2f, 0.22f))
+                disparosRafaga = 0;
+            Vector2 patron = ObtenerDesplazamientoAcumulado(disparosRafaga);
+            Vector2 ruido = Random.insideUnitCircle * dispersionActual;
+            float desvioLateral = ruido.x * precision.multiplicadorLateral + patron.x;
+            Quaternion desviacion = Quaternion.Euler(-(ruido.y + patron.y), desvioLateral, 0f);
+            dir = cam.transform.rotation * desviacion * Vector3.forward;
+
             origen = zombi != null
                 ? origen + dir * 0.15f
                 : puntoDisparo != null ? puntoDisparo.position : transform.position + dir * 0.6f;
@@ -356,6 +417,12 @@ public class ArmaEnergia : MonoBehaviour
         // Los dos clips tienen una entrada silenciosa o muy baja.
         float inicioSonido = zombi != null ? 0.04f : 0.15f;
         pe.Iniciar(dir, velocidadProyectil, alcance, color, jugador, rondaPosesion, zombi, sonidoVuelo, inicioSonido);
+        if (!control)
+        {
+            dispersionRafaga = Mathf.Min(precision.dispersionMaxima, dispersionRafaga + precision.dispersionPorDisparo);
+            disparosRafaga++;
+            ultimaHoraDisparo = Time.time;
+        }
         if (zombi == null)
             ReproducirSonido(sonidoDisparo);
 
@@ -365,6 +432,59 @@ public class ArmaEnergia : MonoBehaviour
         Light l = flash.AddComponent<Light>();
         l.color = color; l.intensity = 4f; l.range = 6f;
         Destroy(flash, 0.05f);
+    }
+
+    // Estima el movimiento horizontal y usa un raycast para detectar si el jugador está en el aire.
+    private void ActualizarPrecisionYRetroceso()
+    {
+        float delta = Mathf.Max(Time.deltaTime, 0.0001f);
+        Vector3 velocidad = (jugador.position - posicionAnteriorJugador) / delta;
+        posicionAnteriorJugador = jugador.position;
+        if (cuerpoJugador != null && cuerpoJugador.linearVelocity.sqrMagnitude > velocidad.sqrMagnitude)
+            velocidad = cuerpoJugador.linearVelocity;
+        float rapidez = new Vector2(velocidad.x, velocidad.z).magnitude;
+        // El raycast detecta también el ápice del salto, cuando la velocidad vertical es casi cero.
+        float distanciaSuelo = 1.15f;
+        CapsuleCollider capsula = jugador.GetComponent<CapsuleCollider>();
+        if (capsula != null)
+            distanciaSuelo = capsula.bounds.extents.y + 0.12f;
+        bool enAire = !Physics.Raycast(jugador.position + Vector3.up * 0.08f,
+            Vector3.down, distanciaSuelo, ~0, QueryTriggerInteraction.Ignore);
+        bool agachado = Keyboard.current != null && Keyboard.current.leftCtrlKey.isPressed;
+
+        float dispersionMovimiento = rapidez < 0.15f ? precision.dispersionQuieto :
+            rapidez >= (controlador != null ? controlador.velocidadAcelerada * 0.75f : 7f)
+                ? precision.dispersionCorriendo : precision.dispersionAndando;
+        if (enAire) dispersionMovimiento = precision.dispersionEnAire;
+        if (agachado) dispersionMovimiento *= precision.multiplicadorAgachado;
+
+        dispersionRafaga = Mathf.MoveTowards(dispersionRafaga, 0f, precision.recuperacionPorSegundo * Time.deltaTime);
+        dispersionActual = Mathf.Min(precision.dispersionMaxima, dispersionMovimiento + dispersionRafaga);
+        if (piezasMira != null && posicionesMiraIniciales != null)
+        {
+            float t = precision.dispersionMaxima > 0f ? Mathf.Clamp01(dispersionActual / (precision.dispersionMaxima + precision.dispersionEnAire)) : 0f;
+            Vector2[] direcciones = { Vector2.up, Vector2.right, Vector2.down, Vector2.left };
+            for (int i = 0; i < piezasMira.Length && i < direcciones.Length; i++)
+                if (piezasMira[i] != null)
+                    piezasMira[i].anchoredPosition = posicionesMiraIniciales[i] + direcciones[i] * aperturaMiraMaxima * t;
+        }
+
+        if (mostrarRetrocesoEnArma)
+        {
+            float retroceso = Mathf.Clamp(dispersionRafaga * retrocesoVisual, 0f, 12f);
+            transform.localRotation = Quaternion.Slerp(transform.localRotation, Quaternion.Euler(rotacion + Vector3.left * retroceso), 12f * Time.deltaTime);
+        }
+    }
+
+    // Los valores del patrón son desplazamientos incrementales y se acumulan durante la ráfaga.
+    private Vector2 ObtenerDesplazamientoAcumulado(int indice)
+    {
+        if (precision.patronRetroceso == null || precision.patronRetroceso.Length == 0)
+            return Vector2.zero;
+        Vector2 acumulado = Vector2.zero;
+        for (int i = 0; i <= indice; i++)
+            acumulado += precision.patronRetroceso[Mathf.Min(i, precision.patronRetroceso.Length - 1)];
+        return acumulado;
     }
 
     GameObject CrearProyectil(Vector3 pos, Color color)
