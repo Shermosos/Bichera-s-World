@@ -84,10 +84,8 @@ public class ArmaEnergia : MonoBehaviour
     private int reserva;
     private int segundosControlMostrados;
     private float tiempoRecargaRestante;
-<<<<<<< Updated upstream
     private Vector3 desplazamientoRecarga;
     private Quaternion giroRecarga = Quaternion.identity;
-=======
     private float dispersionRafaga;
     private int disparosRafaga;
     private float ultimaHoraDisparo = -100f;
@@ -95,7 +93,6 @@ public class ArmaEnergia : MonoBehaviour
     private Rigidbody cuerpoJugador;
     private Vector3 posicionAnteriorJugador;
     private Vector2[] posicionesMiraIniciales;
->>>>>>> Stashed changes
     static Material matEnergia;
 
     internal static Material MaterialEnergia
