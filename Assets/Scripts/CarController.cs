@@ -902,7 +902,7 @@ public class CarController : MonoBehaviour
                 transform.InverseTransformPoint(contacto.point).z < frenteChasis - 0.2f)
                 continue;
 
-            gestorEnemigos.Eliminar(contacto.otherCollider.transform);
+            gestorEnemigos.Eliminar(contacto.otherCollider.transform, rb);
             return;
         }
     }
@@ -942,7 +942,7 @@ public class CarController : MonoBehaviour
                 !impacto.collider.transform.IsChildOf(enemigo))
                 continue;
 
-            gestorEnemigos.Eliminar(enemigo);
+            gestorEnemigos.Eliminar(enemigo, rb);
         }
     }
 

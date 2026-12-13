@@ -598,7 +598,8 @@ public class ProyectilEnergia : MonoBehaviour
 
             Transform objeto = candidato.collider.transform;
             if (candidato.collider.isTrigger &&
-                (!incluirNeumaticos || !CarController.EsZonaImpactoNeumatico(candidato.collider)) &&
+                (!incluirNeumaticos || (!CarController.EsZonaImpactoNeumatico(candidato.collider) &&
+                    !candidato.collider.TryGetComponent<CristalVehiculo>(out _))) &&
                 (!incluirPeatones || candidato.collider.GetComponentInParent<PeatonCivil>() == null))
                 continue;
             if ((jugador != null && objeto.IsChildOf(jugador)) || (zombi != null && objeto.IsChildOf(zombi)))
@@ -618,6 +619,14 @@ public class ProyectilEnergia : MonoBehaviour
             CrearChispas(hit.point);
             Finalizar();
             return;
+        }
+
+        if (rondaPosesion < 0)
+        {
+            if (hit.collider.TryGetComponent(out CristalVehiculo cristal))
+                cristal.Golpear();
+            else if (camioneta != null)
+                camioneta.GetComponent<MontajeVehiculo>()?.RegistrarDisparo(hit.collider, hit.point, dir);
         }
 
         hit.collider.GetComponentInParent<AlarmaVehiculo>()?.Activar();
@@ -640,6 +649,8 @@ public class ProyectilEnergia : MonoBehaviour
 
     void ControlarZombi(Transform golpeado)
     {
+        if (golpeado.GetComponentInParent<Cadaver>() != null)
+            return;
         PlayerController jugador = ignorar != null ? ignorar.GetComponent<PlayerController>() : null;
         if (jugador == null || jugador.DentroVehiculo || jugador.ZombiControlado != null)
             return;
@@ -667,6 +678,8 @@ public class ProyectilEnergia : MonoBehaviour
 
     void DañarEnemigo(Transform golpeado)
     {
+        if (golpeado.GetComponentInParent<Cadaver>() != null)
+            return;
         PeatonCivil civil = golpeado.GetComponentInParent<PeatonCivil>();
         if (civil != null)
         {

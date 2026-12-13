@@ -360,7 +360,21 @@ public sealed class PeatonCivil : MonoBehaviour
         }
     }
 
-    internal void RecibirDisparo()
+    private void OnTriggerEnter(Collider contacto) => ComprobarAtropello(contacto);
+    private void OnTriggerStay(Collider contacto) => ComprobarAtropello(contacto);
+
+    private void ComprobarAtropello(Collider contacto)
+    {
+        if (muriendo || retirado || contacto.isTrigger || contacto.attachedRigidbody == null)
+            return;
+
+        if (contacto.attachedRigidbody.TryGetComponent(out CarController vehiculo) && vehiculo.VelocidadKmh >= 5f)
+            Caer("Base Layer.Fall Flat", 1f, contacto.attachedRigidbody);
+    }
+
+    internal void RecibirDisparo() => Caer("Base Layer.Brutal Assassination", 1.2f);
+
+    private void Caer(string estado, float velocidadAnimacionMuerte, Rigidbody vehiculo = null)
     {
         if (!iniciado || muriendo || retirado)
             return;
@@ -381,7 +395,6 @@ public sealed class PeatonCivil : MonoBehaviour
         foreach (Collider colisionador in colisionadores)
             colisionador.enabled = false;
         transform.localScale = escalaOriginal;
-        const float velocidadAnimacionMuerte = 1.2f;
         float duracion = 4.94f / velocidadAnimacionMuerte;
         if (animador != null)
         {
@@ -389,7 +402,7 @@ public sealed class PeatonCivil : MonoBehaviour
             animador.speed = velocidadAnimacionMuerte;
             animador.applyRootMotion = false;
             animador.cullingMode = AnimatorCullingMode.AlwaysAnimate;
-            if (animador.isHuman && BuscarSuelo(transform.position, out Vector3 sueloMuerte))
+            if (vehiculo == null && animador.isHuman && BuscarSuelo(transform.position, out Vector3 sueloMuerte))
             {
                 alturaSueloMuerte = sueloMuerte.y;
                 HumanBodyBones[] huesos = {
@@ -409,7 +422,7 @@ public sealed class PeatonCivil : MonoBehaviour
                 }
                 ajustarMuerteAlSuelo = apoyosMuerte.Count > 0;
             }
-            int muerte = Animator.StringToHash("Base Layer.Brutal Assassination");
+            int muerte = Animator.StringToHash(estado);
             if (animador.HasState(0, muerte))
             {
                 animador.Play(muerte, 0, 0f);
@@ -417,7 +430,10 @@ public sealed class PeatonCivil : MonoBehaviour
                 duracion = Mathf.Max(0.1f, animador.GetCurrentAnimatorStateInfo(0).length / velocidadAnimacionMuerte);
             }
         }
-        Destroy(gameObject, duracion);
+        var cadaver = gameObject.AddComponent<Cadaver>();
+        if (vehiculo != null)
+            cadaver.ActivarFisica(animador, vehiculo);
+        cadaver.EsperarCaida(duracion);
     }
 
     private void LateUpdate()

@@ -25,8 +25,21 @@ public class MontajeVehiculo : MonoBehaviour
     private ArmaEnergia arma;
     private Rigidbody cuerpoJugador;
     [SerializeField] private Transform puertaConductor;
+    [SerializeField] private Transform puertaDerecha;
+    private Quaternion rotacionDerechaCerrada;
+    private bool puertaDerechaAbierta;
+    private BoxCollider colisionPuertaDerecha;
+    private int impactosPuertaDerecha;
     private Quaternion rotacionPuertaCerrada;
     private bool puertaAbierta;
+    [SerializeField] private AudioClip sonidoCaidaPuerta;
+    [SerializeField] private AudioClip sonidoCristalRoto;
+    private readonly List<CristalVehiculo> cristales = new();
+    private bool puertaDestruida;
+    private BoxCollider colisionPuerta;
+    [SerializeField, Min(1)] private int resistenciaPuerta = 12;
+    private int impactosPuerta;
+
     private AudioSource audioPuerta;
     private AudioSource radio;
     private GestorEnemigos gestorEnemigos;
@@ -210,10 +223,32 @@ public class MontajeVehiculo : MonoBehaviour
         return inicio <= fin;
     }
 
-    internal bool MontarZombi(Transform zombi, PlayerController objetivo)
+    private Quaternion RotacionPuertaAbierta => rotacionPuertaCerrada * Quaternion.Euler(0f, 65f, 0f);
+
+    private void AbrirPuerta()
     {
+        if (puertaAbierta)
+            return;
+        puertaAbierta = true;
+        if (audioPuerta != null)
+            audioPuerta.PlayOneShot(sonidoPuerta);
+    }
+
+    internal bool MontarZombi(Transform zombi, PlayerController objetivo, out bool esperandoPuerta)
+    {
+        esperandoPuerta = false;
         if (!Disponible || objetivo == null || (salida.position - zombi.position).sqrMagnitude > 2.2f * 2.2f)
             return false;
+
+        if (!puertaDestruida && puertaConductor != null)
+        {
+            AbrirPuerta();
+            if (Quaternion.Angle(puertaConductor.localRotation, RotacionPuertaAbierta) > 1f)
+            {
+                esperandoPuerta = true;
+                return false;
+            }
+        }
 
         puertaAbierta = false;
         conductoraZombi = zombi;
@@ -293,8 +328,26 @@ public class MontajeVehiculo : MonoBehaviour
 
     void Start()
     {
+        if (puertaDerecha != null)
+        {
+            rotacionDerechaCerrada = puertaDerecha.localRotation;
+            colisionPuertaDerecha = CrearColliderPuerta(puertaDerecha);
+        }
         if (puertaConductor != null)
+        {
             rotacionPuertaCerrada = puertaConductor.localRotation;
+            colisionPuerta = CrearColliderPuerta(puertaConductor);
+        }
+        foreach (MeshFilter filtro in GetComponentsInChildren<MeshFilter>())
+        {
+            if (filtro.sharedMesh == null || (filtro.name != "FrontWindow" && filtro.name != "BackWindow" &&
+                filtro.name != "LeftWindow" && filtro.name != "RightWindow"))
+                continue;
+
+            var cristal = filtro.gameObject.AddComponent<CristalVehiculo>();
+            cristal.Preparar(filtro, sonidoCristalRoto);
+            cristales.Add(cristal);
+        }
         camioneta = GetComponent<CarController>();
         if (jugador == null)
             jugador = FindAnyObjectByType<PlayerController>();
@@ -386,36 +439,149 @@ public class MontajeVehiculo : MonoBehaviour
         return cercano;
     }
 
+    private static BoxCollider CrearColliderPuerta(Transform puerta)
+    {
+        MeshFilter malla = puerta.GetComponent<MeshFilter>();
+        if (malla == null || malla.sharedMesh == null)
+            return null;
+
+        var collider = puerta.gameObject.AddComponent<BoxCollider>();
+        collider.center = malla.sharedMesh.bounds.center;
+        collider.size = malla.sharedMesh.bounds.size;
+        return collider;
+    }
+
+    private bool ImpactoEnPuerta(Collider pieza, Vector3 punto, BoxCollider puerta, bool abierta)
+    {
+        // El chasis puede sobresalir unos centímetros del panel cerrado.
+        return puerta != null && (pieza == puerta || (!abierta && pieza.transform == transform &&
+            (puerta.ClosestPoint(punto) - punto).sqrMagnitude <= 0.25f * 0.25f));
+    }
+
+    internal void RegistrarDisparo(Collider pieza, Vector3 punto, Vector3 direccion)
+    {
+        // El collider del chasis a veces queda justo delante de la ventanilla.
+        Ray rayo = new Ray(punto - direccion * 0.35f, direccion);
+        foreach (CristalVehiculo cristal in cristales)
+        {
+            if (cristal != null && cristal.transform.IsChildOf(transform) && cristal.Intersecta(rayo, 0.65f))
+            {
+                cristal.Golpear();
+                return;
+            }
+        }
+        if (ImpactoEnPuerta(pieza, punto, colisionPuerta, puertaAbierta))
+        {
+            if (++impactosPuerta >= resistenciaPuerta)
+                DestruirPuerta(false);
+        }
+        else if (ImpactoEnPuerta(pieza, punto, colisionPuertaDerecha, puertaDerechaAbierta) &&
+            ++impactosPuertaDerecha >= resistenciaPuerta)
+            DestruirPuerta(true);
+    }
+
+    private void OnCollisionEnter(Collision choque)
+    {
+        if ((colisionPuerta == null && colisionPuertaDerecha == null) || choque.relativeVelocity.sqrMagnitude < 16f ||
+            choque.collider.GetComponentInParent<CarController>() == null)
+            return;
+
+        for (int i = 0; i < choque.contactCount; i++)
+        {
+            ContactPoint contacto = choque.GetContact(i);
+            if (ImpactoEnPuerta(contacto.thisCollider, contacto.point, colisionPuerta, puertaAbierta))
+                DestruirPuerta(false);
+            else if (ImpactoEnPuerta(contacto.thisCollider, contacto.point, colisionPuertaDerecha, puertaDerechaAbierta))
+                DestruirPuerta(true);
+        }
+    }
+
+    private void DestruirPuerta(bool derecha)
+    {
+        Transform pieza = derecha ? puertaDerecha : puertaConductor;
+        BoxCollider collider = derecha ? colisionPuertaDerecha : colisionPuerta;
+        if (derecha)
+        {
+            puertaDerechaAbierta = false;
+            puertaDerecha = null;
+            colisionPuertaDerecha = null;
+        }
+        else
+        {
+            puertaDestruida = true;
+            puertaAbierta = false;
+            puertaConductor = null;
+            colisionPuerta = null;
+        }
+
+        Rigidbody chasis = collider.attachedRigidbody;
+        Vector3 centro = collider.bounds.center;
+        Vector3 velocidad = chasis != null ? chasis.GetPointVelocity(centro) : Vector3.zero;
+        Vector3 giro = chasis != null ? chasis.angularVelocity : Vector3.zero;
+
+        pieza.SetParent(null, true);
+        pieza.gameObject.AddComponent<CaidaPuerta>().sonido = sonidoCaidaPuerta;
+        Rigidbody cuerpo = pieza.gameObject.AddComponent<Rigidbody>();
+        cuerpo.mass = 22f;
+        cuerpo.useGravity = true;
+        cuerpo.interpolation = RigidbodyInterpolation.Interpolate;
+        cuerpo.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
+        float lado = derecha ? 1f : -1f;
+        cuerpo.linearVelocity = velocidad + transform.right * (lado * 0.7f);
+        cuerpo.angularVelocity = giro - transform.forward * (lado * 1.5f);
+    }
+
     private string GestionarInteraccion()
     {
+        Transform personaje = jugador.ZombiControlado != null ? jugador.ZombiControlado : jugador.transform;
+        if (!ocupada && puertaDerecha != null && transform.InverseTransformPoint(personaje.position).x > 0f)
+        {
+            Keyboard entrada = Keyboard.current;
+            if ((!puertaDerechaAbierta && entrada?.gKey.wasPressedThisFrame == true) ||
+                (puertaDerechaAbierta && entrada?.hKey.wasPressedThisFrame == true))
+            {
+                puertaDerechaAbierta = !puertaDerechaAbierta;
+                if (audioPuerta != null)
+                    audioPuerta.PlayOneShot(sonidoPuerta);
+            }
+
+            return puertaDerechaAbierta ? "H · Cerrar puerta derecha" : "G · Abrir puerta derecha";
+        }
+
+        const string opcionesPuertaAbierta = "G · Montar     H · Cerrar puerta";
         string mensaje = ocupada
             ? Time.time < salidaBloqueadaHasta ? "Sin espacio para bajar" : "G · Bajar"
-            : puertaAbierta ? "G · Montar" : "G · Abrir puerta";
+            : puertaAbierta ? opcionesPuertaAbierta : puertaDestruida ? "G · Montar" : "G · Abrir puerta";
         Keyboard teclado = Keyboard.current;
         if (teclado?.gKey.wasPressedThisFrame == true)
         {
             if (ocupada)
             {
                 if (Bajar())
-                    mensaje = "G · Abrir puerta";
+                    mensaje = puertaDestruida ? "G · Montar" : "G · Abrir puerta";
                 else
                 {
                     salidaBloqueadaHasta = Time.time + 1.25f;
                     mensaje = "Sin espacio para bajar";
                 }
             }
-            else if (!puertaAbierta)
+            else if (!puertaAbierta && !puertaDestruida)
             {
-                puertaAbierta = true;
-                if (audioPuerta != null)
-                    audioPuerta.PlayOneShot(sonidoPuerta);
-                mensaje = "G · Montar";
+                AbrirPuerta();
+                mensaje = opcionesPuertaAbierta;
             }
             else if (Montar())
             {
                 puertaAbierta = false;
                 mensaje = "G · Bajar";
             }
+        }
+        else if (!ocupada && puertaAbierta && teclado?.hKey.wasPressedThisFrame == true)
+        {
+            puertaAbierta = false;
+            if (audioPuerta != null)
+                audioPuerta.PlayOneShot(sonidoPuerta);
+            mensaje = "G · Abrir puerta";
         }
         else if (ocupada && radio != null && teclado?.rKey.wasPressedThisFrame == true)
         {
@@ -568,7 +734,7 @@ public class MontajeVehiculo : MonoBehaviour
         if (mira != null)
             mira.enabled = miraActiva;
 
-        if (audioPuerta != null)
+        if (!puertaDestruida && audioPuerta != null)
             audioPuerta.PlayOneShot(sonidoPuerta);
 
         return true;
@@ -630,10 +796,19 @@ public class MontajeVehiculo : MonoBehaviour
 
     void LateUpdate()
     {
+        if (puertaDerecha != null)
+        {
+            Quaternion destino = puertaDerechaAbierta
+                ? rotacionDerechaCerrada * Quaternion.Euler(0f, -65f, 0f)
+                : rotacionDerechaCerrada;
+            puertaDerecha.localRotation = Quaternion.RotateTowards(
+                puertaDerecha.localRotation, destino, 240f * Time.deltaTime);
+        }
+
         if (puertaConductor != null)
         {
             Quaternion destino = puertaAbierta
-                ? rotacionPuertaCerrada * Quaternion.Euler(0f, 65f, 0f)
+                ? RotacionPuertaAbierta
                 : rotacionPuertaCerrada;
             puertaConductor.localRotation = Quaternion.RotateTowards(
                 puertaConductor.localRotation, destino, 240f * Time.deltaTime);

@@ -715,7 +715,7 @@ public class GestorEnemigos : MonoBehaviour
 
     // ---------- ELIMINAR ----------
 
-    public bool Eliminar(Transform golpeado)
+    public bool Eliminar(Transform golpeado, Rigidbody vehiculo = null)
     {
         Enemigo e = BuscarEnemigo(golpeado);
         if (e == null) return false;
@@ -727,8 +727,26 @@ public class GestorEnemigos : MonoBehaviour
             e.camioneta.DesmontarZombi(e.cuerpo.transform);
         ReproducirMuerteZombi(e.cuerpo.transform.position);
         enemigos.Remove(e);
-        e.cuerpo.SetActive(false);
-        Destroy(e.cuerpo);
+        foreach (Collider zona in e.cuerpo.GetComponentsInChildren<Collider>())
+            zona.enabled = false;
+        VidaZombi vida = e.cuerpo.GetComponent<VidaZombi>();
+        if (vida != null)
+            vida.Retirar();
+        Animator avatar = e.cuerpo.GetComponentInChildren<Animator>();
+        float duracion = 1f;
+        if (avatar != null && controladorPeaton != null)
+        {
+            avatar.runtimeAnimatorController = controladorPeaton;
+            avatar.applyRootMotion = false;
+            avatar.speed = 1f;
+            avatar.Play("Base Layer.Fall Flat", 0, 0f);
+            avatar.Update(0f);
+            duracion = avatar.GetCurrentAnimatorStateInfo(0).length;
+        }
+        var cadaver = e.cuerpo.AddComponent<Cadaver>();
+        if (vehiculo != null)
+            cadaver.ActivarFisica(avatar, vehiculo);
+        cadaver.EsperarCaida(duracion);
         if (enemigos.Count == 0 && pendientesAparicion == 0)
             PeatonCivil.VolverAZonasDePaseo();
         ActualizarEstadoRonda();
@@ -865,12 +883,15 @@ public class GestorEnemigos : MonoBehaviour
         if (candidata == null || !candidata.isActiveAndEnabled)
             return false;
 
-        if (candidata.MontarZombi(zombi, jugador))
+        if (candidata.MontarZombi(zombi, jugador, out bool esperandoPuerta))
         {
             enemigo.camioneta = candidata;
             enemigo.camionetaBuscada = null;
             return true;
         }
+
+        if (esperandoPuerta)
+            return true;
 
         Vector3 puntoAcceso = candidata.SiguientePuntoDeAcceso(zombi.position);
         Vector3 direccion = puntoAcceso - zombi.position;

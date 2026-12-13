@@ -36,6 +36,13 @@ public sealed class VidaZombi : MonoBehaviour
         ActualizarOrientacion();
     }
 
+    internal void Retirar()
+    {
+        if (barra != null)
+            barra.gameObject.SetActive(false);
+        Destroy(this);
+    }
+
     internal void RecibirDisparo()
     {
         if (vida == 0)
