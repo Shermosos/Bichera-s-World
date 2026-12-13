@@ -27,6 +27,7 @@ public class GrapplingHook : MonoBehaviour
 
     private Rigidbody rb;
     private bool grappling;
+    internal bool Enganchado => grappling;
     private Vector3 grapplePoint;
 
     void Awake()

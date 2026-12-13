@@ -329,8 +329,17 @@ public sealed class PeatonCivil : MonoBehaviour
         Mover(direccion, velocidadCaminar, Caminar);
     }
 
+    private RigidbodyInterpolation interpolacionAntesDelControl;
+
     internal void EstablecerControlJugador(bool controlado)
     {
+        if (controladoPorJugador == controlado)
+            return;
+
+        Rigidbody cuerpo = GetComponent<Rigidbody>();
+        if (controlado)
+            interpolacionAntesDelControl = cuerpo.interpolation;
+        cuerpo.interpolation = controlado ? RigidbodyInterpolation.Interpolate : interpolacionAntesDelControl;
         controladoPorJugador = controlado;
         if (controlado)
             dialogos?.Reaccionar(DialogosCivil.Evento.Control);
@@ -343,6 +352,8 @@ public sealed class PeatonCivil : MonoBehaviour
         caminoNuevo.Clear();
         if (!controlado)
         {
+            if (animador != null)
+                animador.speed = 1f;
             transform.localScale = escalaOriginal;
             siguientePaseo = Time.time;
             CambiarAnimacion(Caminar);
@@ -436,14 +447,19 @@ public sealed class PeatonCivil : MonoBehaviour
         if (!controladoPorJugador || animador == null)
             return;
 
-        animador.speed = 1f;
+        animador.speed = moviendose ? 1f : 0f;
         animador.applyRootMotion = false;
         animador.cullingMode = AnimatorCullingMode.AlwaysAnimate;
-        transform.localScale = escalaOriginal * (agachado ? 0.65f : 1f);
+        Vector3 escala = escalaOriginal * (agachado ? 0.65f : 1f);
+        if (transform.localScale != escala)
+            transform.localScale = escala;
         int estado = moviendose ? corriendo ? Correr : Caminar : Reposo;
         if (estadoAnimacion != estado)
         {
-            animador.CrossFadeInFixedTime(estado, 0.08f, 0);
+            if (estado == Reposo)
+                animador.Play(Reposo, 0, 0.8f);
+            else
+                animador.CrossFadeInFixedTime(estado, 0.08f, 0);
             estadoAnimacion = estado;
         }
     }

@@ -7300,6 +7300,7 @@ MonoBehaviour:
   aviso: {fileID: 0}
   mira: {fileID: 0}
   distanciaMontaje: 3.2
+  puertaConductor: {fileID: 4169555479861542}
   sonidoPuerta: {fileID: 8300000, guid: 734df9b0e0c64bda8845125509255e3b, type: 3}
   pistasRadio:
   - {fileID: 8300000, guid: c6d28468c8c84cc9982291c58c3f91a4, type: 3}

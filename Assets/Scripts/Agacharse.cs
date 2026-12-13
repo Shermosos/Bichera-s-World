@@ -5,6 +5,12 @@ public class Agacharse : MonoBehaviour
 {
     public float alturaAgachado = 0.4f;
 
+    void Awake()
+    {
+        if (TryGetComponent<PlayerController>(out _))
+            enabled = false;
+    }
+
     void Update()
     {
         if (Keyboard.current == null)

@@ -42,12 +42,18 @@ public class PrimeraPersona : MonoBehaviour
 
         if (zombiCamara != null)
         {
-            zombiCamara.Rotate(Vector3.up * ratonX, Space.World);
+            if (jugador.EsCiudadanoControlado)
+                jugador.SolicitarGiro(ratonX);
+            else
+                zombiCamara.Rotate(Vector3.up * ratonX, Space.World);
             rotacionXZombi = Mathf.Clamp(rotacionXZombi - ratonY, -85f, 85f);
             return;
         }
 
-        transform.Rotate(Vector3.up * ratonX);
+        if (jugador != null)
+            jugador.SolicitarGiro(ratonX);
+        else
+            transform.Rotate(Vector3.up * ratonX);
 
         rotacionX -= ratonY;
         rotacionX = Mathf.Clamp(rotacionX, -90f, 90f);
@@ -70,16 +76,16 @@ public class PrimeraPersona : MonoBehaviour
             return;
         }
 
-        camara.rotation = Quaternion.Euler(rotacionX, transform.eulerAngles.y, 0f);
+        Quaternion rotacion = Quaternion.Euler(rotacionX, transform.eulerAngles.y, 0f);
         if (capsulaCamara == null)
         {
-            camara.position = transform.position;
+            camara.SetPositionAndRotation(transform.position, rotacion);
             return;
         }
 
         Vector3 posicion = offsetCamara;
         posicion.y += capsulaCamara.center.y + capsulaCamara.height / 2f - parteSuperiorCapsula;
-        camara.position = transform.TransformPoint(posicion);
+        camara.SetPositionAndRotation(transform.TransformPoint(posicion), rotacion);
     }
 
     private void ActualizarObjetivoCamara()

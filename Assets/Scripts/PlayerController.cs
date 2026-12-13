@@ -7,7 +7,7 @@ using UnityEngine.InputSystem;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
-[RequireComponent(typeof(CapsuleCollider))]
+[RequireComponent(typeof(CapsuleCollider), typeof(Rigidbody))]
 public class PlayerController : MonoBehaviour
 {
     [Header("Movimiento")]
@@ -20,6 +20,7 @@ public class PlayerController : MonoBehaviour
     public bool EsCiudadanoControlado { get; private set; }
     public int SegundosControlRestantes => Mathf.CeilToInt(tiempoControlRestante);
     private float tiempoControlRestante;
+    private AudioSource latidoPosesion;
     private Animator animadorZombiControlado;
     internal Animator AnimadorCiudadano => EsCiudadanoControlado ? animadorZombiControlado : null;
     private bool ciudadanoCorriendo;
@@ -59,6 +60,8 @@ public class PlayerController : MonoBehaviour
     private Image rellenoVida;
     private Image filtroRojo;
     private AudioSource voz;
+    private AudioSource pasosCarrera;
+    private bool reproduciendoPasosCarrera;
     private bool muerto;
     public bool Muerto => muerto;
 
@@ -71,15 +74,43 @@ public class PlayerController : MonoBehaviour
     internal bool Corriendo => EsCiudadanoControlado ? ciudadanoCorriendo : estadoAnimacion == Correr;
 
     private CapsuleCollider capsula;
+    private Rigidbody cuerpoFisico;
+    private GrapplingHook gancho;
+    private float giroPendiente;
     private float alturaOriginal;
     private Vector3 centroOriginal;
     private bool agotado = false;
     private int estadoAnimacion;
 
-    void Start()
+    void Awake()
     {
         capsula = GetComponent<CapsuleCollider>();
+        cuerpoFisico = GetComponent<Rigidbody>();
+        // Los prefabs antiguos creaban el cuerpo al iniciar el script de salto.
+        if (cuerpoFisico == null)
+            cuerpoFisico = gameObject.AddComponent<Rigidbody>();
+        cuerpoFisico.constraints |= RigidbodyConstraints.FreezeRotation;
+        cuerpoFisico.interpolation = RigidbodyInterpolation.Interpolate;
+        gancho = GetComponent<GrapplingHook>();
+    }
+
+    void Start()
+    {
+        latidoPosesion = gameObject.AddComponent<AudioSource>();
+        latidoPosesion.playOnAwake = false;
+        latidoPosesion.clip = Resources.Load<AudioClip>("Audio/Latido");
+        latidoPosesion.volume = 0.3f;
         vida = vidaMaxima;
+        AudioClip clipCarrera = Resources.Load<AudioClip>("Audio/Pasos/Falls Echoing");
+        if (clipCarrera != null)
+        {
+            pasosCarrera = gameObject.AddComponent<AudioSource>();
+            pasosCarrera.clip = clipCarrera;
+            pasosCarrera.playOnAwake = false;
+            pasosCarrera.loop = true;
+            pasosCarrera.spatialBlend = 0f;
+            pasosCarrera.volume = 0.55f;
+        }
         if (sonidoDolor == null)
             sonidoDolor = Resources.Load<AudioClip>("Ouch-1");
         if (sonidoMuerte == null)
@@ -121,7 +152,10 @@ public class PlayerController : MonoBehaviour
         Keyboard teclado = Keyboard.current;
         if (teclado == null)
         {
+            movimientoPendiente = Vector3.zero;
+            movimientoCiudadanoPendiente = Vector3.zero;
             ciudadanoCorriendo = false;
+            ActualizarPasosCarrera(false);
             ActualizarAnimacion(Reposo);
             return;
         }
@@ -144,8 +178,6 @@ public class PlayerController : MonoBehaviour
         if (ZombiControlado != null)
         {
             MoverZombi(movimiento);
-            if (EsCiudadanoControlado)
-                ActualizarSueloCiudadano(teclado);
             movimiento = Vector3.zero;
         }
 
@@ -181,42 +213,111 @@ public class PlayerController : MonoBehaviour
         bool corriendo = quiereCorrer && !agotado;
 
         ActualizarAnimacion(corriendo ? Correr : enMovimiento ? Caminar : Reposo);
+        ActualizarPasosCarrera((corriendo || ciudadanoCorriendo) && !DentroVehiculo);
 
         float velocidadActual = corriendo
             ? velocidadAcelerada
             : velocidad;
 
-        // Aplicar movimiento
-        transform.Translate(
-            movimiento * velocidadActual * Time.deltaTime,
-            Space.Self
-        );
+        movimientoPendiente = movimiento * velocidadActual;
 
-        // Agacharse con Ctrl
-        bool agachado =
-            teclado.leftCtrlKey.isPressed;
-
-        if (agachado)
+        float altura = teclado.leftCtrlKey.isPressed
+            ? Mathf.Clamp(alturaAgachado, capsula.radius * 2f, alturaOriginal)
+            : alturaOriginal;
+        if (!Mathf.Approximately(capsula.height, altura))
         {
-            capsula.height = Mathf.Clamp(
-                alturaAgachado, 0.1f, alturaOriginal
-            );
-
-            capsula.center = new Vector3(
-                centroOriginal.x,
-                centroOriginal.y -
-                    (alturaOriginal - capsula.height) / 2f,
-                centroOriginal.z
-            );
-        }
-        else
-        {
-            capsula.height = alturaOriginal;
-            capsula.center = centroOriginal;
+            capsula.height = altura;
+            capsula.center = centroOriginal - Vector3.up * ((alturaOriginal - altura) * 0.5f);
         }
 
         // Actualizar interfaz cada fotograma
         ActualizarBarra();
+    }
+
+    private void OnDisable()
+    {
+        ActualizarPasosCarrera(false);
+        latidoPosesion?.Stop();
+    }
+
+    private void ActualizarPasosCarrera(bool corriendo)
+    {
+        if (pasosCarrera == null || reproduciendoPasosCarrera == corriendo)
+            return;
+
+        reproduciendoPasosCarrera = corriendo;
+        if (corriendo)
+            pasosCarrera.Play();
+        else
+            pasosCarrera.Stop();
+    }
+
+    private Vector3 movimientoPendiente;
+
+    internal void SolicitarGiro(float grados) => giroPendiente += grados;
+
+    private void FixedUpdate()
+    {
+        if (muerto)
+            return;
+
+        if (EsCiudadanoControlado && ZombiControlado != null)
+        {
+            ActualizarSueloCiudadano(saltoCiudadanoPendiente);
+            saltoCiudadanoPendiente = false;
+        }
+
+        if (ZombiControlado != null || cuerpoFisico.isKinematic)
+        {
+            giroPendiente = 0f;
+            return;
+        }
+
+        Quaternion orientacion = cuerpoFisico.rotation;
+        if (giroPendiente != 0f)
+        {
+            orientacion = Quaternion.AngleAxis(giroPendiente, Vector3.up) * orientacion;
+            cuerpoFisico.MoveRotation(orientacion);
+            giroPendiente = 0f;
+        }
+
+        if (gancho != null && gancho.Enganchado)
+            return;
+
+        Vector3 velocidadActual = cuerpoFisico.linearVelocity;
+        Bounds limites = capsula.bounds;
+        Vector3 pies = new Vector3(limites.center.x, limites.min.y, limites.center.z);
+        float radio = Mathf.Min(limites.extents.x, limites.extents.z);
+        float radioApoyo = radio * 0.85f;
+        bool apoyado = Physics.SphereCast(pies + Vector3.up * (radioApoyo + 0.08f),
+            radioApoyo, Vector3.down, out RaycastHit suelo, 0.22f, ~0,
+            QueryTriggerInteraction.Ignore) && suelo.normal.y > 0.5f;
+        if (!apoyado || velocidadActual.y > 2f)
+            return;
+
+        Vector3 avance = orientacion * movimientoPendiente;
+        float vertical = velocidadActual.y;
+        if (avance.sqrMagnitude > 0f)
+        {
+            const float alturaMaxima = 0.35f;
+            Vector3 direccion = avance.normalized;
+            float alcance = radio + avance.magnitude * Time.fixedDeltaTime;
+            if (Physics.Raycast(pies + Vector3.up * 0.025f, direccion, out RaycastHit frente,
+                alcance, ~0, QueryTriggerInteraction.Ignore) && frente.normal.y < 0.5f)
+            {
+                Vector3 encima = frente.point + direccion * 0.05f;
+                encima.y = pies.y + alturaMaxima + 0.02f;
+                if (Physics.Raycast(encima, Vector3.down, out RaycastHit cima, alturaMaxima + 0.02f,
+                    ~0, QueryTriggerInteraction.Ignore) && cima.normal.y > 0.7f)
+                {
+                    float desnivel = cima.point.y - pies.y;
+                    if (desnivel > 0.01f && desnivel <= alturaMaxima &&
+                        !cuerpoFisico.SweepTest(Vector3.up, out _, desnivel, QueryTriggerInteraction.Ignore))
+                        vertical = Mathf.Max(vertical, Mathf.Min(1.8f, desnivel / Time.fixedDeltaTime));
+                }
+            }
+        }
+        cuerpoFisico.linearVelocity = new Vector3(avance.x, vertical, avance.z);
     }
 
     public void ControlarZombi(Transform zombi)
@@ -239,6 +340,9 @@ public class PlayerController : MonoBehaviour
         if (animadorZombiControlado != null)
             animadorZombiControlado.applyRootMotion = movimientoRaizZombi;
 
+        giroPendiente = 0f;
+        movimientoCiudadanoPendiente = Vector3.zero;
+        saltoCiudadanoPendiente = false;
         ZombiControlado = objetivo;
         EsCiudadanoControlado = objetivo != null && esCiudadano;
         ciudadanoCorriendo = false;
@@ -259,6 +363,7 @@ public class PlayerController : MonoBehaviour
         else
             tienePosicionSeguraCiudadano = false;
 
+        latidoPosesion?.Stop();
         tiempoControlRestante = objetivo != null && !EsCiudadanoControlado ? DuracionControlZombi : 0f;
         ActualizarVisibilidadPersonaje(objetivo != null || DentroVehiculo);
     }
@@ -285,6 +390,7 @@ public class PlayerController : MonoBehaviour
     private void MostrarPantallaMuerte()
     {
         muerto = true;
+        ActualizarPasosCarrera(false);
         Time.timeScale = 0f;
         AudioListener.pause = true;
         Cursor.lockState = CursorLockMode.None;
@@ -564,9 +670,12 @@ public class PlayerController : MonoBehaviour
         if (tiempoControlRestante <= 0f)
             return;
 
+        int segundoAnterior = SegundosControlRestantes;
         tiempoControlRestante -= Time.deltaTime;
         if (ZombiControlado == null || tiempoControlRestante <= 0f)
             ControlarZombi(null);
+        else if (SegundosControlRestantes <= 3 && SegundosControlRestantes < segundoAnterior)
+            latidoPosesion.Play();
     }
 
     private void MoverZombi(Vector3 movimiento)
@@ -579,6 +688,11 @@ public class PlayerController : MonoBehaviour
         bool moviendose = movimiento.sqrMagnitude > 0f;
         ciudadanoCorriendo = EsCiudadanoControlado && moviendose && corriendo;
         ciudadano?.ActualizarMovimientoControlado(moviendose, ciudadanoCorriendo, agachado);
+        if (EsCiudadanoControlado)
+        {
+            movimientoCiudadanoPendiente = Vector3.zero;
+            saltoCiudadanoPendiente |= Keyboard.current != null && Keyboard.current.spaceKey.wasPressedThisFrame;
+        }
         if (!moviendose)
             return;
 
@@ -586,15 +700,31 @@ public class PlayerController : MonoBehaviour
         float velocidadControl = EsCiudadanoControlado
             ? (ciudadanoCorriendo ? velocidadAcelerada : velocidad)
             : velocidadZombiControlado;
-        ZombiControlado.position += direccion * (velocidadControl * Time.deltaTime);
+        if (EsCiudadanoControlado && ciudadano != null)
+        {
+            movimientoCiudadanoPendiente = movimiento * velocidadControl;
+        }
+        else
+            ZombiControlado.position += direccion * (velocidadControl * Time.deltaTime);
     }
 
-    private void ActualizarSueloCiudadano(Keyboard teclado)
+    private Vector3 movimientoCiudadanoPendiente;
+    private bool saltoCiudadanoPendiente;
+
+    private void ActualizarSueloCiudadano(bool solicitarSalto)
     {
         if (ZombiControlado == null)
             return;
 
-        Vector3 posicion = ZombiControlado.position;
+        Rigidbody cuerpoCivil = ZombiControlado.GetComponent<Rigidbody>();
+        Vector3 posicion = cuerpoCivil != null ? cuerpoCivil.position : ZombiControlado.position;
+        Quaternion orientacion = cuerpoCivil != null ? cuerpoCivil.rotation : ZombiControlado.rotation;
+        if (giroPendiente != 0f && cuerpoCivil != null)
+        {
+            orientacion = Quaternion.AngleAxis(giroPendiente, Vector3.up) * orientacion;
+            cuerpoCivil.MoveRotation(orientacion);
+        }
+        posicion += orientacion * movimientoCiudadanoPendiente * Time.fixedDeltaTime;
         bool haySuelo = Physics.Raycast(posicion + Vector3.up * 1.5f, Vector3.down,
             out RaycastHit suelo, 4f, ~0, QueryTriggerInteraction.Ignore) && suelo.normal.y > 0.55f;
         bool apoyado = haySuelo && Mathf.Abs(posicion.y - suelo.point.y) <= 0.22f;
@@ -607,11 +737,11 @@ public class PlayerController : MonoBehaviour
             tienePosicionSeguraCiudadano = true;
         }
 
-        if (apoyado && teclado.spaceKey.wasPressedThisFrame)
+        if (apoyado && solicitarSalto)
             velocidadVerticalCiudadano = 5.5f;
 
-        velocidadVerticalCiudadano += Physics.gravity.y * Time.deltaTime;
-        posicion.y += velocidadVerticalCiudadano * Time.deltaTime;
+        velocidadVerticalCiudadano += Physics.gravity.y * Time.fixedDeltaTime;
+        posicion.y += velocidadVerticalCiudadano * Time.fixedDeltaTime;
 
         if (haySuelo && velocidadVerticalCiudadano <= 0f && posicion.y <= suelo.point.y + 0.12f)
         {
@@ -627,7 +757,10 @@ public class PlayerController : MonoBehaviour
             velocidadVerticalCiudadano = 0f;
         }
 
-        ZombiControlado.position = posicion;
+        if (cuerpoCivil != null)
+            cuerpoCivil.MovePosition(posicion);
+        else
+            ZombiControlado.position = posicion;
     }
 
     private void ActualizarAnimacion(int estado)

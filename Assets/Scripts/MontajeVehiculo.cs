@@ -24,6 +24,9 @@ public class MontajeVehiculo : MonoBehaviour
     private ScriptSalto salto;
     private ArmaEnergia arma;
     private Rigidbody cuerpoJugador;
+    [SerializeField] private Transform puertaConductor;
+    private Quaternion rotacionPuertaCerrada;
+    private bool puertaAbierta;
     private AudioSource audioPuerta;
     private AudioSource radio;
     private GestorEnemigos gestorEnemigos;
@@ -212,6 +215,7 @@ public class MontajeVehiculo : MonoBehaviour
         if (!Disponible || objetivo == null || (salida.position - zombi.position).sqrMagnitude > 2.2f * 2.2f)
             return false;
 
+        puertaAbierta = false;
         conductoraZombi = zombi;
         animadorConductora = zombi.GetComponentInChildren<Animator>();
         if (animadorConductora != null)
@@ -278,6 +282,7 @@ public class MontajeVehiculo : MonoBehaviour
 
     void OnDisable()
     {
+        puertaAbierta = false;
         vehiculos.Remove(this);
         DesmontarZombi(conductoraZombi);
         if (ocupada)
@@ -288,6 +293,8 @@ public class MontajeVehiculo : MonoBehaviour
 
     void Start()
     {
+        if (puertaConductor != null)
+            rotacionPuertaCerrada = puertaConductor.localRotation;
         camioneta = GetComponent<CarController>();
         if (jugador == null)
             jugador = FindAnyObjectByType<PlayerController>();
@@ -383,22 +390,32 @@ public class MontajeVehiculo : MonoBehaviour
     {
         string mensaje = ocupada
             ? Time.time < salidaBloqueadaHasta ? "Sin espacio para bajar" : "G · Bajar"
-            : "G · Montar";
+            : puertaAbierta ? "G · Montar" : "G · Abrir puerta";
         Keyboard teclado = Keyboard.current;
         if (teclado?.gKey.wasPressedThisFrame == true)
         {
             if (ocupada)
             {
                 if (Bajar())
-                    mensaje = "G · Montar";
+                    mensaje = "G · Abrir puerta";
                 else
                 {
                     salidaBloqueadaHasta = Time.time + 1.25f;
                     mensaje = "Sin espacio para bajar";
                 }
             }
+            else if (!puertaAbierta)
+            {
+                puertaAbierta = true;
+                if (audioPuerta != null)
+                    audioPuerta.PlayOneShot(sonidoPuerta);
+                mensaje = "G · Montar";
+            }
             else if (Montar())
+            {
+                puertaAbierta = false;
                 mensaje = "G · Bajar";
+            }
         }
         else if (ocupada && radio != null && teclado?.rKey.wasPressedThisFrame == true)
         {
@@ -613,6 +630,15 @@ public class MontajeVehiculo : MonoBehaviour
 
     void LateUpdate()
     {
+        if (puertaConductor != null)
+        {
+            Quaternion destino = puertaAbierta
+                ? rotacionPuertaCerrada * Quaternion.Euler(0f, 65f, 0f)
+                : rotacionPuertaCerrada;
+            puertaConductor.localRotation = Quaternion.RotateTowards(
+                puertaConductor.localRotation, destino, 240f * Time.deltaTime);
+        }
+
         if (conductoraZombi != null)
             PosicionarConductoraZombi();
         else if (collidersConductora != null)

@@ -10,16 +10,16 @@ public class ArmaEnergia : MonoBehaviour
     public class AjustesPrecision
     {
         [Tooltip("Ángulos en grados. Valores iniciales equilibrados para un rifle de asalto.")]
-        public float dispersionQuieto = 0.15f;
-        public float dispersionAndando = 0.8f;
-        public float dispersionCorriendo = 1.8f;
-        public float dispersionEnAire = 3.5f;
+        public float dispersionQuieto = 0.08f;
+        public float dispersionAndando = 0.22f;
+        public float dispersionCorriendo = 0.38f;
+        public float dispersionEnAire = 0.55f;
         [Range(0.1f, 1f)] public float multiplicadorAgachado = 0.65f;
-        public float dispersionPorDisparo = 0.28f;
-        public float dispersionMaxima = 4f;
+        public float dispersionPorDisparo = 0.06f;
+        public float dispersionMaxima = 0.75f;
         public float recuperacionPorSegundo = 3.5f;
         [Tooltip("Multiplica solo el desvío horizontal aleatorio para que las balas se abran más a los lados.")]
-        [Min(1f)] public float multiplicadorLateral = 2.2f;
+        [Min(1f)] public float multiplicadorLateral = 1.1f;
         [Tooltip("Desplazamiento horizontal/vertical en grados por bala. Al terminar la lista, se repite el último valor.")]
         public Vector2[] patronRetroceso =
         {
@@ -85,6 +85,7 @@ public class ArmaEnergia : MonoBehaviour
     private int segundosControlMostrados;
     private float tiempoRecargaRestante;
     private Vector3 desplazamientoRecarga;
+    private float instanteRetroceso = float.NegativeInfinity;
     private Quaternion giroRecarga = Quaternion.identity;
     private float dispersionRafaga;
     private int disparosRafaga;
@@ -225,7 +226,8 @@ public class ArmaEnergia : MonoBehaviour
         if (recargando)
             return;
 
-        if (balas < CapacidadCargador && reserva > 0 && teclado?.uKey.wasPressedThisFrame == true)
+        if (Time.timeScale > 0f && balas < CapacidadCargador && reserva > 0 && teclado != null &&
+            (teclado.tKey.wasPressedThisFrame || teclado.uKey.wasPressedThisFrame))
         {
             IniciarRecarga();
             return;
@@ -334,19 +336,24 @@ public class ArmaEnergia : MonoBehaviour
         if (rifleOculto)
             return;
 
-        Quaternion giro = Quaternion.Euler(rotacion) * giroRecarga;
+        float pulso = mostrarRetrocesoEnArma
+            ? Mathf.Clamp01(1f - (Time.time - instanteRetroceso) / 0.13f)
+            : 0f;
+        float intensidad = pulso * pulso * retrocesoVisual;
+        Vector3 desplazamiento = desplazamientoRecarga + Vector3.back * (0.025f * intensidad);
+        Quaternion giro = Quaternion.AngleAxis(-intensidad, Vector3.right) * Quaternion.Euler(rotacion) * giroRecarga;
         AgarreRifle agarreActual = controlador != null && controlador.EsCiudadanoControlado ? agarreCiudadano : agarre;
         if (controlador != null && !controlador.DentroVehiculo && agarreActual != null && agarreActual.Disponible)
         {
             float escalaLocal = controlador.EsCiudadanoControlado
                 ? escala * agarreActual.EscalaAvatar / cam.transform.lossyScale.x : escala;
             transform.localScale = Vector3.one * escalaLocal;
-            agarreActual.Colocar(transform, cam.transform, desplazamientoRecarga, giro, controlador.Corriendo);
+            agarreActual.Colocar(transform, cam.transform, desplazamiento, giro, controlador.Corriendo);
             return;
         }
 
         transform.localScale = Vector3.one * escala;
-        transform.SetLocalPositionAndRotation(posicion + desplazamientoRecarga, giro);
+        transform.SetLocalPositionAndRotation(posicion + desplazamiento, giro);
     }
 
     private void ActualizarContador()
@@ -355,7 +362,11 @@ public class ArmaEnergia : MonoBehaviour
             return;
 
         string cargador = tiempoRecargaRestante > 0f ? "Recargando" : $"Balas {balas}/{CapacidadCargador}";
-        contadorBalas.text = $"{cargador}  ·  Reserva {reserva}/{CapacidadReserva}";
+        if (balas <= 5 && tiempoRecargaRestante <= 0f)
+            cargador = $"<color=#FFA040>{cargador}</color>";
+        string aviso = tiempoRecargaRestante <= 0f && balas < CapacidadCargador && reserva > 0
+            ? "  ·  [T] Recargar" : "";
+        contadorBalas.text = $"{cargador}  ·  Reserva {reserva}/{CapacidadReserva}{aviso}";
     }
 
     public void MostrarContadorBalas(bool visible)
@@ -390,8 +401,9 @@ public class ArmaEnergia : MonoBehaviour
                 disparosRafaga = 0;
             Vector2 patron = ObtenerDesplazamientoAcumulado(disparosRafaga);
             Vector2 ruido = Random.insideUnitCircle * dispersionActual;
-            float desvioLateral = ruido.x * precision.multiplicadorLateral + patron.x;
-            Quaternion desviacion = Quaternion.Euler(-(ruido.y + patron.y), desvioLateral, 0f);
+            ruido.x *= precision.multiplicadorLateral;
+            Vector2 desvio = Vector2.ClampMagnitude(ruido + patron * 0.15f, 1f);
+            Quaternion desviacion = Quaternion.Euler(-desvio.y, desvio.x, 0f);
             dir = cam.transform.rotation * desviacion * Vector3.forward;
 
             origen = zombi != null
@@ -421,7 +433,10 @@ public class ArmaEnergia : MonoBehaviour
             ultimaHoraDisparo = Time.time;
         }
         if (zombi == null)
+        {
+            instanteRetroceso = Time.time;
             ReproducirSonido(sonidoDisparo);
+        }
 
         // Fogonazo
         GameObject flash = new GameObject("Fogonazo");
@@ -466,11 +481,6 @@ public class ArmaEnergia : MonoBehaviour
                     piezasMira[i].anchoredPosition = posicionesMiraIniciales[i] + direcciones[i] * aperturaMiraMaxima * t;
         }
 
-        if (mostrarRetrocesoEnArma)
-        {
-            float retroceso = Mathf.Clamp(dispersionRafaga * retrocesoVisual, 0f, 12f);
-            transform.localRotation = Quaternion.Slerp(transform.localRotation, Quaternion.Euler(rotacion + Vector3.left * retroceso), 12f * Time.deltaTime);
-        }
     }
 
     // Los valores del patrón son desplazamientos incrementales y se acumulan durante la ráfaga.

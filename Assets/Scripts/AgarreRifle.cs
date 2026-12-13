@@ -14,6 +14,8 @@ internal sealed class AgarreRifle
     private Brazo izquierdo;
     private float transicionCarrera;
     private bool adaptado;
+    private Transform raizAvatar;
+    private Vector3 hombrosReposo;
 
     internal bool Disponible => derecho != null && izquierdo != null;
     internal float EscalaAvatar => adaptado ? derecho.EscalaAdaptada : 1f;
@@ -50,6 +52,12 @@ internal sealed class AgarreRifle
             HumanBodyBones.RightHand, HumanBodyBones.RightThumbProximal, referencia?.derecho);
         izquierdo = Brazo.Crear(animador, HumanBodyBones.LeftUpperArm, HumanBodyBones.LeftLowerArm,
             HumanBodyBones.LeftHand, HumanBodyBones.LeftThumbProximal, referencia?.izquierdo);
+        if (Disponible)
+        {
+            raizAvatar = animador.transform;
+            hombrosReposo = raizAvatar.InverseTransformPoint(
+                (derecho.Hombro.position + izquierdo.Hombro.position) * 0.5f);
+        }
     }
 
     internal void Colocar(Transform rifle, Transform camara, Vector3 desplazamiento, Quaternion giro, bool corriendo)
@@ -58,13 +66,14 @@ internal sealed class AgarreRifle
             Time.deltaTime / DuracionCambioAgarre);
         float carrera = Mathf.SmoothStep(0f, 1f, transicionCarrera);
         float apoyo = 1f - carrera;
-        Vector3 hombros = (derecho.Hombro.position + izquierdo.Hombro.position) * 0.5f;
+        Vector3 hombrosAnimados = (derecho.Hombro.position + izquierdo.Hombro.position) * 0.5f;
+        Vector3 hombros = Vector3.Lerp(raizAvatar.TransformPoint(hombrosReposo), hombrosAnimados, carrera);
         Vector3 postura = Vector3.Lerp(new Vector3(0.17f, 0.15f, 0.40f),
             new Vector3(0.24f, 0.08f, 0.36f), carrera);
         Vector3 offset = adaptado
             ? camara.rotation * (postura + desplazamiento) * EscalaAvatar
             : camara.TransformVector(postura + desplazamiento);
-        Vector3 posicionDerecha = derecho.AjustarAlcance(hombros + offset);
+        Vector3 posicionDerecha = Vector3.Lerp(hombros + offset, derecho.AjustarAlcance(hombros + offset), carrera);
 
         rifle.rotation = camara.rotation * giro * Quaternion.Euler(9f * carrera, 0f, 0f);
         rifle.position += posicionDerecha - munecaDerecha.position;
@@ -78,7 +87,7 @@ internal sealed class AgarreRifle
                 Mathf.Sin(Mathf.PI * carrera);
             Vector3 contacto = munecaIzquierda.position + salida;
             Vector3 ajuste = (izquierdo.AjustarAlcance(contacto) - contacto) * apoyo;
-            rifle.position += ajuste;
+            rifle.position += ajuste * carrera;
             izquierdo.Colocar(contacto + ajuste, munecaIzquierda.rotation * izquierdo.GiroAvatar, codoIzquierdo, apoyo);
         }
 
