@@ -2,6 +2,7 @@ using UnityEngine;
 
 public sealed class Cadaver : MonoBehaviour
 {
+    private const float DistanciaRetirada = 30f;
     private Animator animador;
     private Renderer[] mallas;
     private float revisarDesde;
@@ -19,7 +20,8 @@ public sealed class Cadaver : MonoBehaviour
             return;
         revisarDesde = Time.time + 0.2f;
         Camera vista = Camera.main;
-        if (vista == null)
+        if (vista == null || (vista.transform.position - transform.position).sqrMagnitude <=
+            DistanciaRetirada * DistanciaRetirada)
             return;
         GeometryUtility.CalculateFrustumPlanes(vista, planos);
         foreach (Renderer malla in mallas)

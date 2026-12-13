@@ -77,7 +77,6 @@ public class CarController : MonoBehaviour
     private float consultarRutaDesde;
     private float comprobarProgresoDesde;
     private Vector3 ultimaPosicionIA;
-    private float ultimaDistanciaObjetivoIA;
     private bool forzarReplanIA;
     private Vector3 destinoPlanificadoIA;
     private Vector3 ultimaPosicionObjetivoIA;
@@ -102,6 +101,7 @@ public class CarController : MonoBehaviour
     private void Awake()
     {
         rb = GetComponent<Rigidbody>();
+        rb.maxDepenetrationVelocity = 2f;
         chasis = GetComponent<BoxCollider>();
         PrepararCarroceriaDeformable();
         if (ajustarAlSueloAlIniciar)
@@ -274,8 +274,6 @@ public class CarController : MonoBehaviour
         ultimaPosicionIA = transform.position;
         comprobarProgresoDesde = Time.time + 2.5f;
         ultimaPosicionObjetivoIA = objetivo.transform.position;
-        ultimaDistanciaObjetivoIA = Vector3.ProjectOnPlane(
-            objetivo.transform.position - transform.position, Vector3.up).magnitude;
         ultimaMuestraObjetivoIA = Time.time;
         forzarReplanIA = true;
     }
@@ -315,8 +313,7 @@ public class CarController : MonoBehaviour
         {
             float avanceFisico = Vector3.ProjectOnPlane(
                 transform.position - ultimaPosicionIA, Vector3.up).magnitude;
-            bool sinAcercamiento = distancia > 8f && distancia >= ultimaDistanciaObjetivoIA - 1f;
-            bool atascada = distancia > 8f && (avanceFisico < 2f || sinAcercamiento);
+            bool atascada = distancia > 8f && avanceFisico < 2f;
             if (atascada)
             {
                 Vector3 haciaObjetivo = Vector3.ProjectOnPlane(objetivo - transform.position, Vector3.up).normalized;
@@ -326,7 +323,6 @@ public class CarController : MonoBehaviour
                 forzarReplanIA = true;
             }
             ultimaPosicionIA = transform.position;
-            ultimaDistanciaObjetivoIA = distancia;
             comprobarProgresoDesde = Time.time + 2.5f;
         }
 
@@ -483,7 +479,7 @@ public class CarController : MonoBehaviour
 
     private void AplicarVelocidadIA(float objetivo, float velocidad, float giro)
     {
-        steering = giro;
+        steering = Mathf.MoveTowards(steering, giro, 0.3f);
         bool sentidosOpuestos = Mathf.Abs(velocidad) > 0.6f && velocidad * objetivo < 0f;
         handbrake = sentidosOpuestos || Mathf.Abs(velocidad) > Mathf.Abs(objetivo) + 0.45f ||
             Mathf.Abs(objetivo) < 0.15f;
@@ -616,6 +612,19 @@ public class CarController : MonoBehaviour
 
     private void FixedUpdate()
     {
+        // Conserva la subida natural por pendientes y recorta los impulsos de choque.
+        Vector3 velocidadActual = rb.linearVelocity;
+        float subidaPendiente = 0f;
+        MedirSubida(frontLeft, velocidadActual, ref subidaPendiente);
+        MedirSubida(frontRight, velocidadActual, ref subidaPendiente);
+        MedirSubida(rearLeft, velocidadActual, ref subidaPendiente);
+        MedirSubida(rearRight, velocidadActual, ref subidaPendiente);
+        if (velocidadActual.y > subidaPendiente + 1.8f)
+        {
+            velocidadActual.y = subidaPendiente + 1.8f;
+            rb.linearVelocity = velocidadActual;
+        }
+
         // Motor trasero
         float velocidadLongitudinal = Vector3.Dot(rb.linearVelocity, transform.forward);
         if (objetivoIA != null)
@@ -655,9 +664,21 @@ public class CarController : MonoBehaviour
         UpdateWheel(rearRight, rearRightModel);
     }
 
+    private static void MedirSubida(WheelCollider rueda, Vector3 velocidad, ref float subida)
+    {
+        if (!rueda.GetGroundHit(out WheelHit contacto) || contacto.normal.y < 0.75f ||
+            contacto.collider.attachedRigidbody != null)
+            return;
+
+        Vector3 normal = contacto.normal;
+        float vertical = -(velocidad.x * normal.x + velocidad.z * normal.z) / normal.y;
+        subida = Mathf.Max(subida, vertical);
+    }
+
     private bool AyudarASubirBordillo(float velocidad)
     {
-        if (alturaBordillo <= 0f || velocidad * acceleration < -0.5f ||
+        if ((!frontLeft.isGrounded && !frontRight.isGrounded && !rearLeft.isGrounded && !rearRight.isGrounded) ||
+            alturaBordillo <= 0f || velocidad * acceleration < -0.5f ||
             Vector3.Dot(transform.up, Vector3.up) < 0.85f)
             return false;
 
@@ -689,8 +710,8 @@ public class CarController : MonoBehaviour
 
         apoyo /= ruedas;
         float velocidadVertical = Vector3.Dot(rb.GetPointVelocity(apoyo), Vector3.up);
-        float impulso = Mathf.Clamp((altura * 6f - velocidadVertical) * 13f, 0f, 20f);
-        rb.AddForceAtPosition(Vector3.up * impulso, apoyo, ForceMode.Acceleration);
+        float impulso = Mathf.Clamp((altura * 3f - velocidadVertical) * 10f, 0f, 12f);
+        rb.AddForce(Vector3.up * impulso, ForceMode.Acceleration);
         return true;
     }
 

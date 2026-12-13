@@ -618,7 +618,11 @@ public sealed class PeatonCivil : MonoBehaviour
         Vector3 direccion = Vector3.ProjectOnPlane(destino - transform.position, Vector3.up).normalized;
         Vector3 escape = regresando ? Vector3.zero : DireccionEscapeZombis(16f);
         if (escape.sqrMagnitude > 0.01f)
-            direccion = (direccion * 0.65f + escape * 1.35f).normalized;
+        {
+            Vector3 desvio = (direccion * 0.65f + escape * 1.35f).normalized;
+            if (!DetectarObstaculo(desvio, 1.5f, out _))
+                direccion = desvio;
+        }
         Mover(EsquivarObstaculo(direccion), regresando ? velocidadCaminar : velocidadHuida,
             regresando ? Caminar : Correr);
     }
@@ -769,22 +773,26 @@ public sealed class PeatonCivil : MonoBehaviour
         if (direccion.sqrMagnitude < 0.001f)
             return direccion;
 
-        Vector3 origen = transform.position + Vector3.up * 0.75f;
-        if (!Physics.SphereCast(origen, 0.3f, direccion, out RaycastHit hit,
-            1.5f, ~0, QueryTriggerInteraction.Ignore) || hit.collider.transform.IsChildOf(transform))
+        if (!DetectarObstaculo(direccion, 1.5f, out RaycastHit hit))
             return direccion;
 
-        Vector3 tangenteIzquierda = Vector3.Cross(Vector3.up, hit.normal).normalized;
-        Vector3 tangenteDerecha = -tangenteIzquierda;
-        bool izquierdaLibre = !Physics.SphereCast(origen, 0.3f, tangenteIzquierda,
-            out _, 1.3f, ~0, QueryTriggerInteraction.Ignore);
-        bool derechaLibre = !Physics.SphereCast(origen, 0.3f, tangenteDerecha,
-            out _, 1.3f, ~0, QueryTriggerInteraction.Ignore);
-        Vector3 tangente = izquierdaLibre && !derechaLibre ? tangenteIzquierda
-            : derechaLibre && !izquierdaLibre ? tangenteDerecha
-            : Vector3.Dot(tangenteIzquierda, direccion) > Vector3.Dot(tangenteDerecha, direccion)
-                ? tangenteIzquierda : tangenteDerecha;
-        return (direccion * 0.25f + tangente).normalized;
+        Vector3 tangente = Vector3.Cross(Vector3.up, hit.normal).normalized;
+        if (Vector3.Dot(tangente, direccion) < 0f)
+            tangente = -tangente;
+        if (!DetectarObstaculo(tangente, 1.3f, out _))
+            return tangente;
+        if (!DetectarObstaculo(-tangente, 1.3f, out _))
+            return -tangente;
+        return Vector3.zero;
+    }
+
+    private bool DetectarObstaculo(Vector3 direccion, float distancia, out RaycastHit hit)
+    {
+        const float radio = 0.32f;
+        Vector3 baseCapsula = transform.position + Vector3.up * (radio + 0.08f);
+        Vector3 cimaCapsula = transform.position + Vector3.up * (1.75f - radio);
+        return Physics.CapsuleCast(baseCapsula, cimaCapsula, radio, direccion,
+            out hit, distancia, ~0, QueryTriggerInteraction.Ignore);
     }
 
     private void Mover(Vector3 direccion, float velocidad, int animacion)
@@ -795,7 +803,11 @@ public sealed class PeatonCivil : MonoBehaviour
 
         Quaternion rotacion = Quaternion.LookRotation(direccion, Vector3.up);
         transform.rotation = Quaternion.Slerp(transform.rotation, rotacion, 7f * Time.deltaTime);
-        transform.position += direccion * (velocidad * Time.deltaTime);
+        float paso = velocidad * Time.deltaTime;
+        const float margen = 0.025f;
+        if (DetectarObstaculo(direccion, paso + margen, out RaycastHit impacto))
+            paso = Mathf.Clamp(impacto.distance - margen, 0f, paso);
+        transform.position += direccion * paso;
     }
 
     private void CambiarAnimacion(int estado)

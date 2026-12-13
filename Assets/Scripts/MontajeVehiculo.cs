@@ -53,7 +53,7 @@ public class MontajeVehiculo : MonoBehaviour
     private Vector2 avisoPosicionOriginal;
     private Transform conductoraZombi;
     private Collider[] collidersConductora;
-    private bool[] colisionesIgnoradas;
+    private readonly List<(Collider pieza, Collider zombi)> contactosConductora = new();
     private Animator animadorConductora;
     private bool movimientoRaizConductora;
     private Transform ciudadanoConductor;
@@ -258,14 +258,18 @@ public class MontajeVehiculo : MonoBehaviour
             movimientoRaizConductora = animadorConductora.applyRootMotion;
             animadorConductora.applyRootMotion = false;
         }
-        var chasis = GetComponent<BoxCollider>();
         collidersConductora = zombi.GetComponentsInChildren<Collider>();
-        colisionesIgnoradas = new bool[collidersConductora.Length];
-        for (int i = 0; i < collidersConductora.Length; i++)
+        foreach (Collider pieza in GetComponentsInChildren<Collider>())
         {
-            Collider collider = collidersConductora[i];
-            colisionesIgnoradas[i] = Physics.GetIgnoreCollision(chasis, collider);
-            Physics.IgnoreCollision(chasis, collider);
+            if (pieza.isTrigger || !pieza.enabled)
+                continue;
+            foreach (Collider cuerpo in collidersConductora)
+            {
+                if (!cuerpo.enabled || Physics.GetIgnoreCollision(pieza, cuerpo))
+                    continue;
+                Physics.IgnoreCollision(pieza, cuerpo);
+                contactosConductora.Add((pieza, cuerpo));
+            }
         }
         PosicionarConductoraZombi();
         camioneta.ConducirContra(zombi, objetivo);
@@ -284,25 +288,56 @@ public class MontajeVehiculo : MonoBehaviour
             if (salida != null)
                 zombi.SetPositionAndRotation(salida.position, Quaternion.Euler(0f, transform.eulerAngles.y, 0f));
         }
-        var chasis = GetComponent<BoxCollider>();
-        for (int i = 0; i < collidersConductora.Length; i++)
-            if (collidersConductora[i] != null)
-                Physics.IgnoreCollision(chasis, collidersConductora[i], colisionesIgnoradas[i]);
+        foreach (var contacto in contactosConductora)
+            if (contacto.pieza != null && contacto.zombi != null)
+                Physics.IgnoreCollision(contacto.pieza, contacto.zombi, false);
+        contactosConductora.Clear();
 
         if (animadorConductora != null)
             animadorConductora.applyRootMotion = movimientoRaizConductora;
         conductoraZombi = null;
         animadorConductora = null;
         collidersConductora = null;
-        colisionesIgnoradas = null;
         if (camioneta != null)
             camioneta.CambiarOcupacion(false);
     }
 
     private void PosicionarConductoraZombi()
     {
-        conductoraZombi.SetPositionAndRotation(asiento.position - transform.up * 0.72f, asiento.rotation);
+        conductoraZombi.SetPositionAndRotation(asiento.position, asiento.rotation);
+        if (animadorConductora == null || !animadorConductora.isHuman)
+        {
+            conductoraZombi.position -= asiento.up * 0.72f;
+            return;
+        }
+
+        // La altura del pivote varía por modelo. Sitúa la pelvis sobre el asiento.
+        Transform cadera = animadorConductora.GetBoneTransform(HumanBodyBones.Hips);
+        conductoraZombi.position += asiento.position + asiento.up * 0.10f - cadera.position;
+        SentarPierna(HumanBodyBones.LeftUpperLeg, HumanBodyBones.LeftLowerLeg,
+            HumanBodyBones.LeftFoot, HumanBodyBones.LeftToes);
+        SentarPierna(HumanBodyBones.RightUpperLeg, HumanBodyBones.RightLowerLeg,
+            HumanBodyBones.RightFoot, HumanBodyBones.RightToes);
     }
+
+    private void SentarPierna(HumanBodyBones muslo, HumanBodyBones espinilla,
+        HumanBodyBones tobillo, HumanBodyBones dedos)
+    {
+        Transform superior = animadorConductora.GetBoneTransform(muslo);
+        Transform inferior = animadorConductora.GetBoneTransform(espinilla);
+        Transform pie = animadorConductora.GetBoneTransform(tobillo);
+        OrientarHueso(superior, inferior, asiento.forward + asiento.up * 0.08f);
+        OrientarHueso(inferior, pie, asiento.forward * 0.4f - asiento.up);
+        Transform punta = animadorConductora.GetBoneTransform(dedos);
+        if (punta != null)
+            OrientarHueso(pie, punta, asiento.forward);
+    }
+
+    private static void OrientarHueso(Transform hueso, Transform extremo, Vector3 direccion)
+    {
+        hueso.rotation = Quaternion.FromToRotation(extremo.position - hueso.position, direccion) * hueso.rotation;
+    }
+
     private bool saltoActivo;
     private bool armaActiva;
     private bool miraActiva;
