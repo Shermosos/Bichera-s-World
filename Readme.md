@@ -56,7 +56,7 @@ Empiezas con **30 balas en el cargador y 20 en reserva**. Al recargar con **U**,
 
 Hay **ocho cajas de munición** en la ciudad. Cuando estés cerca de una caja cerrada verás el aviso **«Pulsa E para abrir la caja»**. Al abrirla suena **Box Crash**, se rellenan el cargador y la reserva hasta sus límites y la tapa se cierra sola a los **dos segundos**. Puedes volver a usar la caja cuando se cierre.
 
-## Camionetas
+## Pickup
 
 Hay **seis pickups que puedes conducir**, con cinco acabados del paquete Pickup. Acércate a una y pulsa **G** cuando aparezca el aviso de montaje.
 
@@ -66,6 +66,7 @@ Hay **seis pickups que puedes conducir**, con cinco acabados del paquete Pickup.
 | **A / D** | Girar |
 | **Espacio** | Accionar el freno de mano |
 | **R** | Cambiar la pista de la radio |
+| **H** | Cerrar la puerta de la pickup |
 | **G** | Bajar cuando haya espacio |
 
 El HUD muestra el velocímetro mientras conduces. Los vehículos oxidados aparcados tienen alarmas que atraen zombis cercanos si les disparas o los golpeas con la pickup.
