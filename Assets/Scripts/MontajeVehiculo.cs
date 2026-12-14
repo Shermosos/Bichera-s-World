@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.Video;
 
 [RequireComponent(typeof(CarController))]
 public class MontajeVehiculo : MonoBehaviour
@@ -16,6 +17,7 @@ public class MontajeVehiculo : MonoBehaviour
     [SerializeField, Min(0.5f)] private float distanciaMontaje = 3.2f;
     [SerializeField] private AudioClip sonidoPuerta;
     [SerializeField] private AudioClip[] pistasRadio;
+    [SerializeField] private VideoClip[] pistasVideoRadio;
 
     private static readonly List<MontajeVehiculo> vehiculos = new List<MontajeVehiculo>();
     private CarController camioneta;
@@ -42,8 +44,24 @@ public class MontajeVehiculo : MonoBehaviour
 
     private AudioSource audioPuerta;
     private AudioSource radio;
+    private VideoPlayer videoRadio;
     private GestorEnemigos gestorEnemigos;
     private int pistaRadio;
+    private int CantidadPistasRadio => (pistasVideoRadio?.Length ?? 0) + (pistasRadio?.Length ?? 0);
+    private string NombrePistaRadio
+    {
+        get
+        {
+            int cantidadVideos = pistasVideoRadio?.Length ?? 0;
+            if (pistaRadio < cantidadVideos)
+                return pistasVideoRadio[pistaRadio]?.name;
+
+            int indiceAudio = pistaRadio - cantidadVideos;
+            return pistasRadio != null && indiceAudio >= 0 && indiceAudio < pistasRadio.Length
+                ? pistasRadio[indiceAudio]?.name
+                : null;
+        }
+    }
     private float radioCapsula;
     private float alturaCapsula;
     private bool ocupada;
@@ -418,13 +436,24 @@ public class MontajeVehiculo : MonoBehaviour
         alturaCapsula = capsula.height;
         gestorEnemigos = jugador.GetComponent<GestorEnemigos>();
 
-        if (pistasRadio != null && pistasRadio.Length > 0 && pistasRadio[0] != null)
+        if (CantidadPistasRadio > 0)
         {
             radio = gameObject.AddComponent<AudioSource>();
             radio.playOnAwake = false;
             radio.loop = true;
             radio.spatialBlend = 0f;
             radio.volume = 0.35f;
+
+            if (pistasVideoRadio != null && pistasVideoRadio.Length > 0)
+            {
+                videoRadio = gameObject.AddComponent<VideoPlayer>();
+                videoRadio.playOnAwake = false;
+                videoRadio.isLooping = true;
+                videoRadio.renderMode = VideoRenderMode.APIOnly;
+                videoRadio.audioOutputMode = VideoAudioOutputMode.AudioSource;
+                videoRadio.controlledAudioTrackCount = 1;
+                videoRadio.SetTargetAudioSource(0, radio);
+            }
         }
 
         if (sonidoPuerta != null)
@@ -618,14 +647,15 @@ public class MontajeVehiculo : MonoBehaviour
                 audioPuerta.PlayOneShot(sonidoPuerta);
             mensaje = "G · Abrir puerta";
         }
-        else if (ocupada && radio != null && teclado?.rKey.wasPressedThisFrame == true)
+        else if (ocupada && radio != null && CantidadPistasRadio > 0 &&
+            teclado?.rKey.wasPressedThisFrame == true)
         {
-            pistaRadio = (pistaRadio + 1) % pistasRadio.Length;
+            pistaRadio = (pistaRadio + 1) % CantidadPistasRadio;
             ReproducirRadio();
         }
 
-        if (ocupada && radio != null && radio.clip != null)
-            mensaje += $"\nR · Cambiar radio · {radio.clip.name}";
+        if (ocupada && radio != null && !string.IsNullOrEmpty(NombrePistaRadio))
+            mensaje += $"\nR · Cambiar radio · {NombrePistaRadio}";
 
         return mensaje;
     }
@@ -635,8 +665,22 @@ public class MontajeVehiculo : MonoBehaviour
         if (radio == null)
             return;
 
-        radio.clip = pistasRadio[pistaRadio];
-        radio.Play();
+        int cantidadVideos = pistasVideoRadio?.Length ?? 0;
+        radio.Stop();
+        videoRadio?.Stop();
+        if (pistaRadio < cantidadVideos)
+        {
+            radio.clip = null;
+            videoRadio.clip = pistasVideoRadio[pistaRadio];
+            videoRadio.EnableAudioTrack(0, true);
+            videoRadio.SetTargetAudioSource(0, radio);
+            videoRadio.Play();
+        }
+        else
+        {
+            radio.clip = pistasRadio[pistaRadio - cantidadVideos];
+            radio.Play();
+        }
         gestorEnemigos?.CambiarRadioVehiculo(true);
     }
 
@@ -645,6 +689,7 @@ public class MontajeVehiculo : MonoBehaviour
         if (radio == null)
             return;
 
+        videoRadio?.Stop();
         radio.Stop();
         gestorEnemigos?.CambiarRadioVehiculo(false);
     }

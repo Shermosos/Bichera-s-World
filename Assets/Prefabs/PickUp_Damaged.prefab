@@ -7309,6 +7309,9 @@ MonoBehaviour:
   - {fileID: 8300000, guid: 664669ae2abf49b89c029a3752222cad, type: 3}
   - {fileID: 8300000, guid: 7a40d2e9bc284e12848be71df823353f, type: 3}
   - {fileID: 8300000, guid: b0e8123c2a70430bb13ada0b4f248e66, type: 3}
+  pistasVideoRadio:
+  - {fileID: 32900000, guid: b38fdfb22a9001945bfd870f059361d5, type: 3}
+  - {fileID: 32900000, guid: 187eebfc18f50a24eb4c5dcda9d8a96f, type: 3}
 --- !u!1 &8991000000000000005
 GameObject:
   m_ObjectHideFlags: 0
