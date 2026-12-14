@@ -22,7 +22,12 @@ Juego de supervivencia en primera persona desarrollado en Unity como proyecto de
 | **U** | Recargar con las balas de reserva |
 | **E** | Abrir una caja de munición cercana |
 | **G** | Subir a una pickup conducible cercana |
+| **H** | Cerrar la puerta de la pickup |
+| **T** | Recargar |
+| **Q** | Cambio de hombro |
 | **P** o **Esc** | Pausar o reanudar |
+
+
 
 Desde la pausa puedes continuar o volver al menú principal.
 

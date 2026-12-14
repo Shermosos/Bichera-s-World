@@ -79,6 +79,7 @@ public class ArmaEnergia : MonoBehaviour
     private GestorEnemigos gestorRondas;
     private Renderer[] renderizadoresArma;
     private bool rifleOculto;
+    private bool hombroIzquierdo;
     float siguienteDisparo;
     private int balas;
     private int reserva;
@@ -204,6 +205,10 @@ public class ArmaEnergia : MonoBehaviour
         }
 
         Keyboard teclado = Keyboard.current;
+        if (Time.timeScale > 0f && teclado?.qKey.wasPressedThisFrame == true &&
+            (controlador == null || !controlador.DentroVehiculo))
+            hombroIzquierdo = !hombroIzquierdo;
+
         if (cajaCercana != null && teclado?.eKey.wasPressedThisFrame == true)
         {
             cajaCercana.Abrir();
@@ -342,18 +347,28 @@ public class ArmaEnergia : MonoBehaviour
         float intensidad = pulso * pulso * retrocesoVisual;
         Vector3 desplazamiento = desplazamientoRecarga + Vector3.back * (0.025f * intensidad);
         Quaternion giro = Quaternion.AngleAxis(-intensidad, Vector3.right) * Quaternion.Euler(rotacion) * giroRecarga;
+        Vector3 escalaRifle = Vector3.one * escala;
+        if (hombroIzquierdo)
+        {
+            escalaRifle.x = -escalaRifle.x;
+            giro = AgarreRifle.ReflejarGiro(giro);
+        }
+
         AgarreRifle agarreActual = controlador != null && controlador.EsCiudadanoControlado ? agarreCiudadano : agarre;
         if (controlador != null && !controlador.DentroVehiculo && agarreActual != null && agarreActual.Disponible)
         {
-            float escalaLocal = controlador.EsCiudadanoControlado
-                ? escala * agarreActual.EscalaAvatar / cam.transform.lossyScale.x : escala;
-            transform.localScale = Vector3.one * escalaLocal;
-            agarreActual.Colocar(transform, cam.transform, desplazamiento, giro, controlador.Corriendo);
+            if (controlador.EsCiudadanoControlado)
+                escalaRifle *= agarreActual.EscalaAvatar / cam.transform.lossyScale.x;
+            transform.localScale = escalaRifle;
+            agarreActual.Colocar(transform, cam.transform, desplazamiento, giro, controlador.Corriendo, hombroIzquierdo);
             return;
         }
 
-        transform.localScale = Vector3.one * escala;
-        transform.SetLocalPositionAndRotation(posicion + desplazamiento, giro);
+        Vector3 posicionLocal = posicion + desplazamiento;
+        if (hombroIzquierdo)
+            posicionLocal.x = -posicionLocal.x;
+        transform.localScale = escalaRifle;
+        transform.SetLocalPositionAndRotation(posicionLocal, giro);
     }
 
     private void ActualizarContador()
