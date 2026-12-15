@@ -60,8 +60,17 @@ internal sealed class AgarreRifle
         }
     }
 
-    internal void Colocar(Transform rifle, Transform camara, Vector3 desplazamiento, Quaternion giro, bool corriendo)
+    internal static Quaternion ReflejarGiro(Quaternion giro)
     {
+        return new Quaternion(giro.x, -giro.y, -giro.z, giro.w);
+    }
+
+    internal void Colocar(Transform rifle, Transform camara, Vector3 desplazamiento, Quaternion giro,
+        bool corriendo, bool hombroIzquierdo)
+    {
+        Brazo principal = hombroIzquierdo ? izquierdo : derecho;
+        Brazo auxiliar = hombroIzquierdo ? derecho : izquierdo;
+        float lado = hombroIzquierdo ? -1f : 1f;
         transicionCarrera = Mathf.MoveTowards(transicionCarrera, corriendo ? 1f : 0f,
             Time.deltaTime / DuracionCambioAgarre);
         float carrera = Mathf.SmoothStep(0f, 1f, transicionCarrera);
@@ -70,36 +79,39 @@ internal sealed class AgarreRifle
         Vector3 hombros = Vector3.Lerp(raizAvatar.TransformPoint(hombrosReposo), hombrosAnimados, carrera);
         Vector3 postura = Vector3.Lerp(new Vector3(0.17f, 0.15f, 0.40f),
             new Vector3(0.24f, 0.08f, 0.36f), carrera);
+        postura += desplazamiento;
+        postura.x *= lado;
         Vector3 offset = adaptado
-            ? camara.rotation * (postura + desplazamiento) * EscalaAvatar
-            : camara.TransformVector(postura + desplazamiento);
-        Vector3 posicionDerecha = Vector3.Lerp(hombros + offset, derecho.AjustarAlcance(hombros + offset), carrera);
+            ? camara.rotation * postura * EscalaAvatar
+            : camara.TransformVector(postura);
+        Vector3 objetivo = Vector3.Lerp(hombros + offset, principal.AjustarAlcance(hombros + offset), carrera);
 
         rifle.rotation = camara.rotation * giro * Quaternion.Euler(9f * carrera, 0f, 0f);
-        rifle.position += posicionDerecha - munecaDerecha.position;
+        // Los dos anclajes del rifle se reflejan con su escala local.
+        rifle.position += objetivo - munecaDerecha.position;
 
-        Vector3 codoDerecho = camara.rotation * new Vector3(0.65f, -1f, 0f);
-        Vector3 codoIzquierdo = camara.rotation * new Vector3(-0.48f, -1f, -0.28f);
+        Vector3 codoPrincipal = camara.rotation * new Vector3(0.65f * lado, -1f, 0f);
+        Vector3 codoAuxiliar = camara.rotation * new Vector3(-0.48f * lado, -1f, -0.28f);
         if (apoyo > 0f)
         {
             // Separa la palma del guardamanos antes de mezclarla con el balanceo.
             Vector3 salida = rifle.TransformVector(new Vector3(-0.035f, -0.035f, 0f)) *
                 Mathf.Sin(Mathf.PI * carrera);
             Vector3 contacto = munecaIzquierda.position + salida;
-            Vector3 ajuste = (izquierdo.AjustarAlcance(contacto) - contacto) * apoyo;
+            Vector3 ajuste = (auxiliar.AjustarAlcance(contacto) - contacto) * apoyo;
             rifle.position += ajuste * carrera;
-            izquierdo.Colocar(contacto + ajuste, munecaIzquierda.rotation * izquierdo.GiroAvatar, codoIzquierdo, apoyo);
+            auxiliar.Colocar(contacto + ajuste, auxiliar.GiroMuneca(munecaIzquierda, izquierdo), codoAuxiliar, apoyo);
         }
 
-        derecho.Colocar(munecaDerecha.position, munecaDerecha.rotation * derecho.GiroAvatar, codoDerecho);
-        derecho.PosarDedos(1f);
-        izquierdo.PosarDedos(apoyo);
+        principal.Colocar(munecaDerecha.position, principal.GiroMuneca(munecaDerecha, derecho), codoPrincipal);
+        principal.PosarDedos(1f, true);
+        auxiliar.PosarDedos(apoyo);
         if (apoyo == 0f)
         {
-            Bounds rifleYManoDerecha = derecho.LimitesMano(rifle);
-            rifleYManoDerecha.Encapsulate(new Vector3(0.018f, 0f, -0.375f));
-            rifleYManoDerecha.Encapsulate(new Vector3(0.081f, 0.295f, 0.479f));
-            izquierdo.SepararDuranteCarrera(rifle, rifleYManoDerecha, codoIzquierdo);
+            Bounds obstaculo = principal.LimitesMano(rifle);
+            obstaculo.Encapsulate(new Vector3(0.018f, 0f, -0.375f));
+            obstaculo.Encapsulate(new Vector3(0.081f, 0.295f, 0.479f));
+            auxiliar.SepararDuranteCarrera(rifle, obstaculo, codoAuxiliar);
         }
     }
 
@@ -113,7 +125,8 @@ internal sealed class AgarreRifle
         private readonly Quaternion rotacionMunecaReposo;
         private readonly Transform[] dedos = new Transform[15];
         private readonly Quaternion[] dedosAnimados = new Quaternion[15];
-        private readonly Quaternion[] dedosEnAgarre = new Quaternion[15];
+        private readonly Quaternion[] dedosEnEmpunadura = new Quaternion[15];
+        private readonly Quaternion[] dedosEnApoyo = new Quaternion[15];
         private readonly Quaternion[] ultimoAgarre = new Quaternion[15];
         private readonly Vector3[] ejesFlexion = new Vector3[15];
         private Quaternion orientacionPalma = Quaternion.identity;
@@ -143,8 +156,8 @@ internal sealed class AgarreRifle
                 return null;
 
             Brazo brazo = new Brazo(hombro, codo, mano);
-            bool esDerecha = pulgar == HumanBodyBones.RightThumbProximal;
-            Vector3 flexion = esDerecha ? new Vector3(-22f, -58f, -40f) : new Vector3(-15f, -33f, -24f);
+            Vector3 flexionPrincipal = new Vector3(-22f, -58f, -40f);
+            Vector3 flexionApoyo = new Vector3(-15f, -33f, -24f);
             Transform indice = animador.GetBoneTransform(pulgar + 3);
             Transform medio = animador.GetBoneTransform(pulgar + 6);
             Transform menique = animador.GetBoneTransform(pulgar + 12);
@@ -174,11 +187,8 @@ internal sealed class AgarreRifle
                 if (falange == null)
                     continue;
 
-                float angulo = flexion[i % 3];
-                if (i < 3)
-                    angulo *= esDerecha ? 0.25f : 0.62f;
-                else if (i < 6)
-                    angulo *= esDerecha ? 0.55f : 0.78f;
+                float anguloPrincipal = flexionPrincipal[i % 3] * (i < 3 ? 0.25f : i < 6 ? 0.55f : 1f);
+                float anguloApoyo = flexionApoyo[i % 3] * (i < 3 ? 0.62f : i < 6 ? 0.78f : 1f);
 
                 brazo.dedos[i] = falange;
                 brazo.dedosAnimados[i] = falange.localRotation;
@@ -194,8 +204,9 @@ internal sealed class AgarreRifle
                         neutra = esqueleto[hueso].rotation;
                 }
 
-                Quaternion giroDedo = neutra * Quaternion.AngleAxis(angulo, eje);
-                if (!esDerecha && i == 0)
+                brazo.dedosEnEmpunadura[i] = neutra * Quaternion.AngleAxis(anguloPrincipal, eje);
+                Quaternion giroDedo = neutra * Quaternion.AngleAxis(anguloApoyo, eje);
+                if (i == 0)
                 {
                     // Eleva la base del pulgar hacia el guardamanos en la pose de apoyo.
                     Vector3 ejePulgar = new Vector3(-0.766f, 0f, 0.643f);
@@ -204,17 +215,28 @@ internal sealed class AgarreRifle
                     giroDedo = Quaternion.AngleAxis(-6f, ejePulgar) * giroDedo;
                 }
 
-                brazo.dedosEnAgarre[i] = giroDedo;
+                brazo.dedosEnApoyo[i] = giroDedo;
             }
 
             return brazo;
         }
 
-        internal void PosarDedos(float peso)
+        internal Quaternion GiroMuneca(Transform anclaje, Brazo original)
+        {
+            if (this == original)
+                return anclaje.rotation * GiroAvatar;
+
+            // La escala negativa refleja la posición, pero Unity conserva la rotación del anclaje.
+            Quaternion palma = anclaje.localRotation * original.GiroAvatar * original.orientacionPalma;
+            return anclaje.parent.rotation * ReflejarGiro(palma) * Quaternion.Inverse(orientacionPalma);
+        }
+
+        internal void PosarDedos(float peso, bool principal = false)
         {
             if (peso == 0f && !dedosPosados)
                 return;
 
+            Quaternion[] dedosEnAgarre = principal ? dedosEnEmpunadura : dedosEnApoyo;
             for (int i = 0; i < dedos.Length; i++)
             {
                 Transform falange = dedos[i];
@@ -247,7 +269,7 @@ internal sealed class AgarreRifle
                 }
             }
 
-            limites.Expand(0.024f * mano.lossyScale.x / rifle.lossyScale.x);
+            limites.Expand(0.024f * mano.lossyScale.x / Mathf.Abs(rifle.lossyScale.x));
             return limites;
         }
 
